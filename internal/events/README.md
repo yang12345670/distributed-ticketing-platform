@@ -1,23 +1,23 @@
-# 订单消息与补发
+# Event delivery and recovery
 
-订单和座位以 MySQL 为准。消费者只更新出票所需的订单副本 `order_projection`，重放消息不会再次扣款或占座。订单查询会核对订单号、用户、座位、版本和已支付状态，匹配后返回 `ticketReady: true`。
+MySQL owns the order and seat records. The Kafka consumer maintains a separate copy of each order in `order_projection` for ticket issuance. Replaying a message cannot trigger another payment or reserve a seat again. The orders API returns `ticketReady: true` when the paid projection matches the order ID, owner, seat, and version.
 
-## 运行配置
+## Configuration
 
-- `KAFKA_ADDR` 指向单个可访问的 Kafka 引导地址，默认 `127.0.0.1:9092`。本地示例使用明文连接。
-- `KAFKA_TOPIC` 默认 `ticketing.orders.v1`。进程启动时尝试创建 3 个分区、1 个副本的主题，已有主题沿用其配置。单副本用于本地演示。独立数据库应使用不同的主题，同一数据库的所有服务实例共享主题和消费组 `<主题名>.projection`。
-- 需要 MySQL 8 的 InnoDB 和 `SKIP LOCKED`。时间统一为 UTC。示例保留发件箱和收件箱历史记录，没有自动归档。
+- `KAFKA_ADDR` points to one reachable bootstrap broker. The default is `127.0.0.1:9092`. The local demo uses plaintext connections.
+- `KAFKA_TOPIC` defaults to `ticketing.orders.v1`. At startup, the worker tries to create a topic with three partitions and a replication factor of one. Existing topics keep their settings. Use separate topics for independent databases. All API instances sharing a database should use the same topic and consumer group, `<topic>.projection`.
+- The worker uses MySQL 8 with InnoDB and `SKIP LOCKED`. It stores timestamps in UTC and retains inbox and outbox history indefinitely.
 
-## 故障时会发生什么
+## Delivery guarantees
 
-1. 创建预留、支付、取消、过期都在写订单和库存的同一事务中通过 `Append` 写入 `outbox`。事务回滚时消息一起撤销。
-2. 转发器每批认领至多 128 条消息，提交数据库事务后才访问 Kafka。按订单号分区，等待所有同步副本确认。进程崩溃、发送失败或消费者未落库时，10 秒租约到期后可重新发送。租约长度不代表端到端恢复时间。
-3. 消费者在同一事务中比对发件箱原始字节、按订单号和版本写入唯一的 `inbox` 记录、更新订单副本并清空 `next_attempt`。每条事件包含完整订单，版本 2 的最终状态先到时，迟到的版本 1 无法把订单退回预留状态。
-4. 数据库提交后才提交 Kafka 偏移量。投影写入失败会回滚收件箱并重试当前消息。偏移量提交失败时，重复投递由收件箱去重。损坏或找不到对应发件箱记录的消息会跳过，未处理的原始记录仍可补发。
+1. **Commit the order and event together.** For every hold, payment, cancellation, or expiration, `Append` writes a full order snapshot to `outbox` in the same transaction as the order and any inventory changes. A rollback discards both.
+2. **Publish with retries.** The relay claims up to 128 events at a time and commits the database transaction before contacting Kafka. It partitions by order ID and waits for all in-sync replicas to acknowledge the write. If the relay crashes, publication fails, or the consumer has yet to commit, the event becomes eligible for redelivery after its 10-second lease expires. Total recovery time also depends on broker availability and consumer group rebalancing.
+3. **Apply each version once.** In a single transaction, the consumer checks the payload against the original outbox bytes, inserts an `inbox` record keyed by order ID and version, updates the projection, and clears `next_attempt`. A version 2 snapshot can arrive before version 1. The older snapshot cannot revert a final state to `held`.
+4. **Commit the Kafka offset last.** If the projection write fails, MySQL rolls back the inbox entry and the consumer retries the same message. If the offset commit fails, the inbox filters out replays. The consumer skips malformed messages and messages without an exact outbox match. Any unprocessed original event remains eligible for redelivery.
 
-### 排查出票延迟
+## Diagnose delayed tickets
 
-`published_at` 表示消息已获确认。查询仍在等消费者处理的订单可使用以下 SQL。
+A non-null `published_at` means publication was confirmed. A non-null `next_attempt` means the event is still awaiting processing. This query lists up to 50 pending events in retry order.
 
 ```sql
 SELECT order_id, version, published_at, next_attempt
@@ -27,10 +27,14 @@ ORDER BY next_attempt, id
 LIMIT 50;
 ```
 
-常规停机或断网只需恢复服务。若人工维护导致某笔订单的副本丢失，且原始发件箱记录完整，可核对订单号后定向重建。下例只处理副本缺失的订单。
+For a routine outage, restore connectivity or restart the affected service. The relay and consumer resume automatically.
+
+### Rebuild a missing projection
+
+If manual maintenance removed a projection, first confirm the order ID and verify that its original outbox records are intact. Replace the placeholder below with that ID. Both statements apply only if the projection is missing.
 
 ```sql
-SET @id = '替换为待恢复的订单号';
+SET @id = 'replace-with-order-id';
 START TRANSACTION;
 DELETE FROM inbox
 WHERE order_id = @id AND NOT EXISTS (
@@ -43,11 +47,11 @@ WHERE order_id = @id AND NOT EXISTS (
 COMMIT;
 ```
 
-这套流程依赖 MySQL 保留的原始订单和发件箱记录。数据库整体丢失时需要从备份恢复。
+The relay can now republish the snapshots, and the consumer can rebuild the projection. This procedure depends on the original MySQL order and outbox records. If the entire database is lost, restore it from a backup.
 
-## 测试
+## Test recovery
 
-使用独立的空测试库。转发器会扫描整个测试库的发件箱。测试用户需要建表和创建临时表的权限，Kafka 需要允许创建测试主题。缺少环境变量时会跳过相应集成测试。
+Run the following command from the repository root against an empty, dedicated test database. The relay scans its entire outbox. The database user needs permission to create tables and temporary tables. The Kafka test creates and deletes a temporary topic. Tests that lack the required environment variables are skipped.
 
 ```sh
 TEST_DSN='ticket:ticket@tcp(127.0.0.1:3306)/ticket_test?parseTime=true' \
@@ -55,4 +59,4 @@ KAFKA_ADDR=127.0.0.1:9092 \
 go test -race -count=1 -v ./internal/events
 ```
 
-测试覆盖事务回滚、篡改消息、重复与倒序投递、消费者写入故障，以及模拟首次发送失败后通过真实 Kafka 完成补发和消费。
+The tests cover transaction rollback, altered payloads, duplicate and out-of-order delivery, consumer write failures, and recovery through a live Kafka broker after a simulated first-send failure.

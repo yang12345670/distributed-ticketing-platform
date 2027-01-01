@@ -20,9 +20,9 @@ import (
 const Price = 380
 
 var (
-	ErrConflict = errors.New("该座位已被占用或您已有待支付订单，请刷新后重试")
-	ErrState    = errors.New("订单已过期或状态已变更，请刷新查看")
-	ErrNotFound = errors.New("未找到订单")
+	ErrConflict = errors.New("This seat is taken or you already have a seat on hold. Refresh to check your order.")
+	ErrState    = errors.New("This order has expired or changed. Refresh to see its current status.")
+	ErrNotFound = errors.New("Order not found.")
 	acquire     = redis.NewScript(`
  if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end
  return 0`)

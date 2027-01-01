@@ -38,12 +38,12 @@ func (a *api) handler(dist string) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
 		if a.store.DB.PingContext(ctx) != nil || a.store.Redis.Ping(ctx).Err() != nil {
-			fail(w, 503, "暂时无法预订")
+			fail(w, 503, "Reservations are temporarily unavailable.")
 			return
 		}
 		reply(w, 200, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "接口不存在") })
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Endpoint not found.") })
 	mux.Handle("GET /", http.FileServer(http.Dir(dist)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -74,7 +74,7 @@ func respond(w http.ResponseWriter, data any, err error) {
 		fail(w, 404, err.Error())
 	default:
 		slog.Error("request failed", "error", err)
-		fail(w, 503, "服务暂时不可用，请稍后重试")
+		fail(w, 503, "Service temporarily unavailable. Please try again later.")
 	}
 }
 
@@ -99,7 +99,7 @@ func (a *api) auth(next authenticated) http.HandlerFunc {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		id, mac, _ := strings.Cut(token, ".")
 		if !ok || len(id) != 64 || !hmac.Equal([]byte(mac), []byte(a.sign(id))) {
-			fail(w, 401, "会话无效，请重新进入")
+			fail(w, 401, "Your session is no longer valid. Please rejoin the queue.")
 			return
 		}
 		next(w, r, id)
@@ -108,7 +108,7 @@ func (a *api) auth(next authenticated) http.HandlerFunc {
 
 func (a *api) event(w http.ResponseWriter, r *http.Request) {
 	seats, err := a.store.Seats(r.Context())
-	respond(w, map[string]any{"title": "潮汐回声 · 现场音乐会", "venue": "上海 · 海岸艺术中心 大剧场", "date": "2027-09-18T19:30:00+08:00", "price": booking.Price, "seats": seats}, err)
+	respond(w, map[string]any{"title": "Tidal Echoes", "venue": "Grand Theater, Coastal Arts Center, Shanghai", "date": "2027-09-18T19:30:00+08:00", "price": booking.Price, "seats": seats}, err)
 }
 func (a *api) poll(w http.ResponseWriter, r *http.Request, id string) {
 	state, err := a.room.Poll(r.Context(), id)
@@ -130,7 +130,7 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 	decoder.DisallowUnknownFields()
 	key := r.Header.Get("Idempotency-Key")
 	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || !seatPattern.MatchString(in.SeatID) || !keyPattern.MatchString(key) {
-		fail(w, 400, "无效的座位或请求参数")
+		fail(w, 400, "Invalid seat or request parameters.")
 		return
 	}
 	ctx := r.Context()
@@ -140,7 +140,7 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	if !ok {
-		fail(w, 403, "请先在等候室排队")
+		fail(w, 403, "Join the waiting room before reserving a seat.")
 		return
 	}
 	start := time.Now()

@@ -11,7 +11,7 @@ interface Snapshot {
 export type Action = 'reserve' | 'pay' | 'cancel'
 
 function explain(error: unknown) {
-  return error instanceof api.ApiError ? error.message : '连接中断，正在重新同步订单和座位'
+  return error instanceof api.ApiError ? error.message : 'Connection lost. Checking your orders and available seats…'
 }
 
 export function useTicketing() {
@@ -32,7 +32,7 @@ export function useTicketing() {
   const lastHeld = useRef<string | undefined>(undefined)
   useEffect(() => {
     const finished = data?.orders.find(o => o.id === lastHeld.current)
-    if (finished?.status === 'expired') setNotice('锁座已超时，请重新选择座位')
+    if (finished?.status === 'expired') setNotice('Your hold expired. Please choose a seat again.')
     if (finished?.status === 'paid') setTicketId(finished.id)
     lastHeld.current = active?.id
   }, [data, active])
@@ -58,7 +58,7 @@ export function useTicketing() {
         if (stopped) return
 
         if (held) pending.current = undefined
-        else if (!previous && pending.current) setNotice('订单尚未确认，请重试锁座')
+        else if (!previous && pending.current) setNotice('Your reservation is unconfirmed. Try holding the seat again.')
         if (queue) delay = Math.max(250, queue.retryMs || 2000)
         previous = { token, orders, queue, event }
         setData(previous)
@@ -92,7 +92,7 @@ export function useTicketing() {
       setSelection('')
     } else if (selection && !selected) {
       setSelection('')
-      setNotice('这个座位刚刚被预订，请重新选择')
+      setNotice('Someone just reserved that seat. Please choose another.')
     }
   }, [selection, selected, active, ticket])
 

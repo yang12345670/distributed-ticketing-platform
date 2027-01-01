@@ -1,5 +1,5 @@
 :root {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: #f3f6f6;
   color: #142c33;
   font-synthesis: none;
@@ -57,9 +57,12 @@ h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.35; letter-spacing: .02
   border: 1px solid var(--line); border-radius: 18px; background: #fff;
   padding: 25px 28px; box-shadow: 0 3px 8px #13394004;
 }
-.legend { font-size: 13px; color: #52656b; gap: 16px }
+.legend { flex-wrap: wrap; font-size: 13px; color: #52656b; gap: 16px }
 .legend span { gap: 6px }
 .map { container-type: inline-size; padding-bottom: 34px }
+@container (max-width: 520px) {
+  .map-title { flex-direction: column; align-items: start; gap: 10px }
+}
 .stage {
   width: 65%; position: relative; text-align: center; margin: 23px auto 24px;
   font-weight: 550; color: #536d72; font-size: 13px; letter-spacing: .3em;
@@ -82,7 +85,8 @@ h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.35; letter-spacing: .02
 .chair svg { width: 55%; height: 60% }
 .legend .chair { width: 16px; box-shadow: none; display: block }
 .available { color: #0b756e; background: #e8f8f5; border-color: #79c6bb }
-.selected, .available:enabled:hover { color: white; border-color: var(--teal); background: var(--teal) }
+.available:enabled:hover { background: #c1f2e8; border-color: var(--teal) }
+.selected { color: white; border-color: var(--teal); background: var(--teal) }
 .held { background: repeating-linear-gradient(130deg, #fff7e7, #fff7e7 4px, #fae9cb 4px, #fae9cb 6px); border-color: #e6c079; color: #855410 }
 .sold { background: #e8edef; border-color: #d8e0e2; color: #75858a; box-shadow: none }
 .checkout h2 { margin-bottom: 22px }
@@ -146,7 +150,7 @@ dialog::backdrop { background: #09233166 }
 dialog > p { font-size: 14px; margin-block: 10px 20px }
 .empty { padding: 35px 0; text-align: center; color: var(--muted) }
 .order { padding-block: 18px; border-top: 1px solid var(--line); font-size: 14px }
-.order-head { margin-bottom: 10px }
+.order-head { margin-bottom: 10px; flex-wrap: wrap; gap: 10px }
 .order-head button { color: var(--teal) }
 
 @media (max-width: 1000px) {
@@ -200,14 +204,15 @@ dialog > p { font-size: 14px; margin-block: 10px 20px }
   .checkout dl div:first-child { display: none }
   .checkout h2 { margin-bottom: 12px }
   .checkout dl { justify-content: space-between }
-  .checkout .total { margin: 12px 0 0; padding: 12px 0 0; height: 56px }
-  .checkout .total strong { font-size: 25px; margin-left: 8px; margin-right: auto }
-  .checkout .primary { display: flex; width: 55%; margin: -44px 0 0 auto; height: 44px }
+  .checkout .total { margin: 14px 0; padding-top: 12px }
+  .checkout .total strong { font-size: 24px }
+  .checkout .primary { height: 44px }
   .hint { margin-top: 10px }
   .ticket { padding-inline: 18px }
 }
 @media (max-width: 375px) {
-  .map-title { flex-direction: column; align-items: start; gap: 10px }
+  .brand { font-size: 16px }
+  .orders-button { padding-inline: 7px }
   .seat-row { gap: 2px }
   .seat-row .chair { aspect-ratio: .8; font-size: 10px }
 }

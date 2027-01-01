@@ -44,7 +44,7 @@ async function request<T>(path: string, token?: string, method = 'GET', body?: o
   })
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, error?.error || '请求失败，请稍后重试')
+    throw new ApiError(response.status, error?.error || 'Request failed. Please try again later.')
   }
   return response.json()
 }

@@ -1,52 +1,71 @@
-# 声场票务 · Distributed Ticketing Platform
+# Soundstage | Distributed Ticketing Platform
 
-Go + React/TypeScript 的单场演出票务系统。内置一场演出、96 个座位和每座 ¥380 的示例票价。一个浏览器会话可以购买多张票，每次只锁一个座位。支付为模拟支付，不采集银行卡信息，也不会扣款。
+Soundstage is a concert booking demo built with Go, React, and TypeScript. The demo features **Tidal Echoes** at the Grand Theater in Shanghai's Coastal Arts Center. The venue has 96 seats, each priced at CNY 380. You can buy multiple tickets in one browser session and hold one seat at a time.
 
-## 启动
+**Payments are simulated.** Soundstage never collects card details or charges money.
 
-安装 Docker 和 Compose v2，启动 Docker 后，在仓库根目录执行以下命令。
+## Quick start
+
+Start Docker with Compose v2 installed, then run this command from the repository root.
 
 ```sh
 docker compose up -d --build
 ```
 
-打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。首次启动需要拉取镜像、构建前端并初始化 MySQL。应用会自动建表和补齐座位，重启保留已有订单。查看日志可运行 `docker compose logs -f app`，停止可运行 `docker compose down`。MySQL 使用命名卷，普通停止不会清空数据。
+Open [Soundstage](http://127.0.0.1:8080). On the first run, Docker pulls the images and builds the app. The server creates the MySQL tables and adds any missing seats.
 
-1. 选择座位并确认锁座。默认 5 分钟内可付款，也可以取消。超时会自动归还座位。
-2. 模拟支付后，订单先显示已支付。Kafka 消费者确认后会显示电子票。刷新页面可从「我的订单」重新查看。
-3. 体验排队时，执行 `QUEUE_MAX_ACTIVE=1 HOLD_SECONDS=20 docker compose up -d`，再分别打开普通窗口和隐私窗口。第一个窗口进入选座，第二个窗口显示排位。第一个窗口付款或停止续租后，队首自动入场。
+1. Choose an available seat and confirm the hold. You have five minutes by default to pay or cancel. An expired hold releases the seat automatically.
+2. Complete the simulated payment. The order shows as paid immediately. Your ticket appears once the Kafka consumer processes the payment event.
+3. Refresh the page and open **My orders** to find the ticket again. The anonymous session token lives in the browser's `localStorage`. Clearing site data or switching browsers loses access to that session.
 
-匿名会话凭证保存在当前浏览器的 localStorage。清空浏览器数据或更换浏览器后无法找回原会话。演示配置只将应用端口绑定到本机，使用单节点组件和开发凭据。上线前需补充正式身份验证、支付渠道与退款对账、密钥管理、传输加密及高可用部署。
+To see the waiting room, run `QUEUE_MAX_ACTIVE=1 HOLD_SECONDS=20 docker compose up -d`. Open the app in a regular window and then in a private window. The first session can select a seat while the second sees its queue position. Once the first session pays or its admission lease expires, the next person enters automatically.
 
-## 工作原理
+Use `docker compose logs -f app` to follow server logs and `docker compose down` to stop the demo. MySQL stores orders in a named volume that survives a normal shutdown.
 
-- **等候室**。每个 API 实例都调用同一份 [Redis Lua 脚本](internal/queue/poll.lua)。有序集合保存先后顺序，令牌桶控制每秒放行量，同时限制选座人数。令牌补充速率会随预订耗时的指数移动平均值和排队人数调整。等候心跳 45 秒过期，选座许可每 5 秒续期，20 秒未续期即释放。付款与取消已有订单无需重新排队。
-- **防止重复售票**。Redis 按座位短暂互斥，只有持有相同随机标识的请求才能释放锁。最终归属由 MySQL 事务中的 `UPDATE seats SET order_id=? WHERE id=? AND order_id IS NULL` 决定。更新行数必须为 1。Redis 锁提前失效也不会让第二笔订单提交。Redis 不可用时拒绝新入场和锁座，已锁座订单仍可直接支付或取消。
-- **订单状态**。订单由 `held` 转为 `paid`、`cancelled` 或 `expired`。付款、取消和后台超时任务锁定同一订单行，再以数据库时间判断到期。取消和过期只释放仍属于该订单的座位。后台每秒扫描到期订单，应用重启后继续扫描。重复付款不会重复写入付款事件。
-- **出票恢复**。库存、订单与 Outbox 在同一事务中提交。转发器使用短租约认领待发送消息。消费者校验原始事件、按订单号和版本去重、更新订单副本后再提交 Kafka 偏移量。消息允许重复和乱序，已处理的新状态不会退回旧状态。Kafka 故障时已付款座位维持已售，恢复后自动补发。详见[故障排查与恢复](internal/events/README.md)。
+## How booking works
 
-## 接口
+### Adaptive admission
 
-会话接口返回 `token`。访问排队和订单接口时发送 `Authorization: Bearer <token>`。时间使用带时区的 ISO 格式，价格单位为人民币元。
+All API instances use the same [Redis Lua script](internal/queue/poll.lua). A sorted set keeps visitors in arrival order. A token bucket controls how quickly they enter, with a separate cap on active sessions. The refill rate drops as queue depth or the exponentially weighted moving average of reservation latency rises.
 
-| 方法 | 路径 | 用途 |
+Visitors lose their place after 45 seconds without a heartbeat. While choosing a seat, the browser renews a 20-second admission lease every five seconds. You can still pay for or cancel a held seat after leaving the waiting room.
+
+### Seat ownership
+
+Redis briefly locks each seat during a reservation attempt. Only the request with the matching random identifier can release the lock. MySQL makes the final decision inside a transaction.
+
+```sql
+UPDATE seats SET order_id = ? WHERE id = ? AND order_id IS NULL;
+```
+
+Exactly one row must change for the reservation to succeed. Even if the Redis lock expires early, a second order cannot claim the same seat. If Redis goes offline, new admissions and holds stop. Existing holds can still be paid for or cancelled.
+
+### Order lifecycle and ticket recovery
+
+A `held` order can become `paid`, `cancelled`, or `expired`. Payment, cancellation, and expiration all lock the same order row before checking the database clock. Cancellation and expiration release the seat only if the order still owns it. The expiration worker scans once per second and resumes after a restart. Retrying payment leaves a single payment event.
+
+MySQL commits the order, inventory changes, and outbox event together. The relay publishes events to Kafka. The consumer verifies each event, deduplicates it by order ID and version, and updates the ticket record before committing the Kafka offset. Older events cannot undo a newer state. During an outage, paid seats stay sold and ticket issuance resumes when Kafka recovers. See [Event delivery and recovery](internal/events/README.md) for diagnostics and recovery steps.
+
+## HTTP API
+
+Use the `token` from `POST /api/session` in the `Authorization: Bearer <token>` header for queue and order requests. Timestamps include a time zone. Prices are whole amounts in CNY.
+
+| Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/session` | 签发匿名凭证 |
-| GET | `/api/event` | 场次、价格和座位状态 |
-| GET | `/api/queue` | 加入或续租，返回 admitted、position、depth 和 retryMs |
-| POST | `/api/orders` | 提交 `{"seatId":"A1"}`，重试同一请求时复用 `Idempotency-Key` |
-| GET | `/api/orders` | 本人订单，按创建时间倒序，ticketReady 表示已出票 |
-| POST | `/api/orders/{id}/pay` | 模拟付款 |
-| POST | `/api/orders/{id}/cancel` | 取消预订 |
-| GET | `/api/health` | 检查 MySQL 和 Redis，Kafka 暂停不影响接单 |
+| POST | `/api/session` | Create an anonymous session. |
+| GET | `/api/event` | Get event details, price, and seat availability. |
+| GET | `/api/queue` | Join or renew admission. Returns `admitted`, `position`, `depth`, and `retryMs`. |
+| POST | `/api/orders` | Hold a seat with `{"seatId":"A1"}`. Reuse the same `Idempotency-Key` header when retrying a request. |
+| GET | `/api/orders` | List this session's orders, newest first. `ticketReady` indicates whether the ticket is available. |
+| POST | `/api/orders/{id}/pay` | Simulate payment. |
+| POST | `/api/orders/{id}/cancel` | Cancel a hold. |
+| GET | `/api/health` | Check MySQL and Redis. The server can accept orders during a Kafka outage. |
 
-非法请求返回 400，凭证无效返回 401，未入场返回 403，不存在或他人的订单返回 404，座位或状态冲突返回 409，依赖暂不可用返回 503。
+The API returns 400 for invalid input, 401 for an invalid session, 403 when admission is required, 404 for missing orders or orders owned by another session, 409 for a seat or order conflict, and 503 when a required service is unavailable.
 
-## 开发与验证
+## Verification
 
-### 完整测试
-
-需要 Node.js 24、Docker 和 Compose v2。在仓库根目录运行以下命令。
+With Node.js 24, Docker, and Compose v2 available, run the following commands from the repository root.
 
 ```sh
 npm --prefix web ci
@@ -54,15 +73,20 @@ npm --prefix web ci
 node scripts/verify.mjs
 ```
 
-已有 Chrome 时可省略浏览器安装，最后一步执行 `CHROME_CHANNEL=chrome node scripts/verify.mjs`。使用独立版 docker-compose 时可通过 `COMPOSE_BIN` 指定其路径。
+If Chrome is already installed, skip the Chromium installation and run `CHROME_CHANNEL=chrome node scripts/verify.mjs`. For a standalone Compose executable, set `COMPOSE_BIN` to its path.
 
-验证脚本使用随机 Compose 项目名、临时数据库卷和动态端口，退出时清理该项目。它会执行 Go 竞态检测和集成测试、前端组件测试与构建，再停止 Kafka、完成购票、重启后端、恢复 Kafka，比对电子票与整张座位表。最后用两个独立浏览器会话测试排队、取消、恢复、支付和过期。并发测试覆盖 64 个请求争抢同一座位，以及全部请求绕过 Redis 锁的情形。
+The script creates an isolated Compose project with a temporary database volume and a dynamically assigned port. It cleans up the project when the run finishes.
 
-以上是功能验证。原设计的 10 万并发、每秒 2,000 次预订、P95 低于 100 毫秒和 30 秒恢复属于待压测目标，本项目没有将它们列为已实现的性能数据。
+- Go integration tests run with the race detector. The concurrency tests send 64 requests for one seat and repeat the test with every request bypassing the Redis lock.
+- The frontend build runs component tests and checks TypeScript.
+- The recovery test stops Kafka, books and pays for a seat, restarts the API, and brings Kafka back. It checks that the ticket appears and compares the full seat map before and after recovery.
+- Two independent browser sessions exercise queueing, cancellation, session recovery, payment, ticket delivery, and hold expiration.
 
-### 本机开发
+The original design targets remain unverified at scale. They include 100,000 concurrent visitors, 2,000 reservation requests per second, P95 reservation latency below 100 ms excluding queue time, and recovery within 30 seconds.
 
-使用 Go 1.25.5 或更高版本、Node.js 24、MySQL 8、Redis 7 或以上以及 Kafka。原生运行时先准备独立的数据库，并使 Kafka 公布的地址可从本机访问。Compose 默认不会把数据库或消息端口暴露到宿主机。
+## Local development
+
+To run outside Docker, use Go 1.25.5 or later, Node.js 24, MySQL 8, Redis 7 or later, and Kafka. Create a dedicated database and make sure the Kafka broker advertises an address reachable from your machine. The default Compose project exposes only the application port on the host.
 
 ```sh
 export MYSQL_DSN='ticket:ticket@tcp(127.0.0.1:3306)/ticket'
@@ -73,14 +97,28 @@ npm --prefix web run build
 go run ./cmd/server
 ```
 
-开发时可另开终端运行 `npm --prefix web run dev`，Vite 将 API 代理到本机 8080。可用 `HTTP_ADDR` 和 `WEB_DIST` 改变 Go 监听地址和静态目录。Compose 对外端口由 `APP_PORT` 指定。原生运行和 Compose 都支持 `HOLD_SECONDS`、`QUEUE_MAX_ACTIVE`、`QUEUE_RATE`，默认分别为 300、100、20。
+In a second terminal, run `npm --prefix web run dev` for live frontend updates. Vite proxies API requests to `127.0.0.1:8080`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `HTTP_ADDR` | `127.0.0.1:8080` | Listen address when running Go directly |
+| `WEB_DIST` | `web/dist` | Static files served by Go |
+| `APP_PORT` | `8080` | Host port in Compose |
+| `HOLD_SECONDS` | `300` | Seat hold duration in seconds |
+| `QUEUE_MAX_ACTIVE` | `100` | Maximum active admission leases |
+| `QUEUE_RATE` | `20` | Base admissions per second before throttling |
+
+### Run tests directly
+
+Use an empty test database with permission to create tables and temporary tables. Point `REDIS_ADDR` and `KAFKA_ADDR` at dedicated test services. The tests use Redis databases 0, 13, and 14 and create temporary Kafka topics. The relay scans the entire test outbox, so run Go packages serially when they share a database. Go skips integration tests when required environment variables are missing.
 
 ```sh
 go vet ./...
 npm --prefix web test
-# 仅使用独立测试库与服务。转发器扫描整个测试库，测试会创建和删除临时 Kafka 主题。
 TEST_DSN='ticket:ticket@tcp(127.0.0.1:3306)/ticket_test?parseTime=true' \
   go test -race -count=1 -p 1 -v ./...
 ```
 
-以上命令沿用已导出的 REDIS_ADDR 和 KAFKA_ADDR。测试库须提前创建，账号需有建表和创建临时表权限。集成测试使用独立 Redis 实例的 0、13、14 号库。缺少对应环境变量时 Go 会跳过相关集成测试。
+### Deployment scope
+
+The demo uses single-node services and development credentials. Compose binds the app to the loopback interface. Production deployment would require user authentication, a payment provider, refund reconciliation, secret management, encrypted connections, and high availability.
