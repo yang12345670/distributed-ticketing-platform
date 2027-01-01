@@ -43,6 +43,9 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{broker}, Topic: topic, GroupID: topic + ".projection",
 		MaxWait: 250 * time.Millisecond, StartOffset: kafka.FirstOffset,
+		// A broker outage can prevent a shutting-down consumer from leaving its
+		// group. Bound how long its replacement waits for a missed heartbeat.
+		HeartbeatInterval: 2 * time.Second, SessionTimeout: 10 * time.Second,
 	})
 	defer reader.Close()
 	done := make(chan struct{})
