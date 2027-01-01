@@ -1,0 +1,276 @@
+// Package booking uses Redis to shed duplicate contenders, and InnoDB to
+// arbitrate seat ownership even if Redis loses its state mid-request.
+package booking
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/redis/go-redis/v9"
+	"ticketing/internal/events"
+)
+
+const Price = 380
+
+var (
+	ErrConflict = errors.New("该座位已被占用或您已有待支付订单，请刷新后重试")
+	ErrState    = errors.New("订单已过期或状态已变更，请刷新查看")
+	ErrNotFound = errors.New("未找到订单")
+	acquire     = redis.NewScript(`
+ if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end
+ return 0`)
+	release = redis.NewScript(`
+ if redis.call('GET', KEYS[1]) == ARGV[1] then
+   return redis.call('DEL', KEYS[1])
+ end
+ return 0`)
+)
+
+type Store struct {
+	DB      *sql.DB
+	Redis   *redis.Client
+	HoldTTL time.Duration
+}
+
+type Seat struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+type Order struct {
+	ID          string    `json:"id"`
+	SeatID      string    `json:"seatId"`
+	Status      string    `json:"status"`
+	Price       int       `json:"price"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	CreatedAt   time.Time `json:"createdAt"`
+	TicketReady bool      `json:"ticketReady"`
+	Replayed    bool      `json:"-"`
+	version     int
+	owner       string
+}
+
+func (o Order) event() events.Event {
+	return events.Event{OrderID: o.ID, Owner: o.owner, SeatID: o.SeatID, Status: o.Status, Price: o.Price, Version: o.version, ExpiresAt: o.ExpiresAt, CreatedAt: o.CreatedAt}
+}
+
+func (s *Store) Seats(ctx context.Context) ([]Seat, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT s.id,COALESCE(o.status,'available')
+ FROM seats s LEFT JOIN orders o ON o.id=s.order_id
+ ORDER BY LEFT(s.id,1),LENGTH(s.id),s.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seats := make([]Seat, 0, 96)
+	for rows.Next() {
+		var seat Seat
+		if err := rows.Scan(&seat.ID, &seat.Status); err != nil {
+			return nil, err
+		}
+		if seat.Status == "paid" {
+			seat.Status = "sold"
+		}
+		seats = append(seats, seat)
+	}
+	return seats, rows.Err()
+}
+
+const fields = "o.id,o.owner,o.seat_id,o.status,o.price,o.version,o.expires_at,o.created_at"
+const orderQuery = `SELECT ` + fields + `, EXISTS(SELECT 1 FROM order_projection p
+ WHERE p.order_id=o.id AND p.status='paid' AND p.version=o.version AND p.owner=o.owner AND p.seat_id=o.seat_id)
+ FROM orders o`
+
+type scanner interface{ Scan(...any) error }
+
+func scan(row scanner) (Order, error) {
+	var o Order
+	err := row.Scan(&o.ID, &o.owner, &o.SeatID, &o.Status, &o.Price, &o.version, &o.ExpiresAt, &o.CreatedAt, &o.TicketReady)
+	return o, err
+}
+
+func (s *Store) List(ctx context.Context, owner string) ([]Order, error) {
+	rows, err := s.DB.QueryContext(ctx, orderQuery+" WHERE o.owner=? ORDER BY o.created_at DESC,o.id DESC", owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	orders := []Order{}
+	for rows.Next() {
+		o, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		orders = append(orders, o)
+	}
+	return orders, rows.Err()
+}
+
+func (s *Store) previous(ctx context.Context, owner, seat, request string) (Order, error) {
+	o, err := scan(s.DB.QueryRowContext(ctx, orderQuery+" WHERE o.owner=? AND o.request_id=?", owner, request))
+	if err == nil && seat != o.SeatID {
+		return Order{}, ErrConflict
+	}
+	return o, err
+}
+
+func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order, error) {
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	id := hex.EncodeToString(nonce[:])
+	if request == "" {
+		request = id
+	} else if o, err := s.previous(ctx, owner, seat, request); !errors.Is(err, sql.ErrNoRows) {
+		return o, err
+	}
+	key := "ticket:seat:" + seat
+	ok, err := acquire.Run(ctx, s.Redis, []string{key}, id, 5000).Int()
+	if err != nil {
+		return Order{}, err
+	}
+	if ok != 1 {
+		return Order{}, ErrConflict
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		if err := release.Run(cleanup, s.Redis, []string{key}, id).Err(); err != nil {
+			slog.Warn("seat guard will expire", "error", err)
+		}
+	}()
+	o, err := s.claim(ctx, id, owner, seat, request)
+	var duplicate *mysql.MySQLError
+	if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+		if prev, e := s.previous(ctx, owner, seat, request); !errors.Is(e, sql.ErrNoRows) {
+			return prev, e
+		}
+		return Order{}, ErrConflict
+	}
+	return o, err
+}
+
+func (s *Store) claim(ctx context.Context, id, owner, seat, request string) (Order, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Order{}, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO orders(id,owner,request_id,seat_id,status,price,version,expires_at,created_at)
+ VALUES(?,?,?,?,'held',?,1,TIMESTAMPADD(MICROSECOND,?,UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6))`, id, owner, request, seat, Price, s.HoldTTL.Microseconds())
+	if err != nil {
+		return Order{}, err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE seats SET order_id=? WHERE id=? AND order_id IS NULL", id, seat)
+	if err != nil {
+		return Order{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return Order{}, err
+	} else if n != 1 {
+		return Order{}, ErrConflict
+	}
+	o, err := scan(tx.QueryRowContext(ctx, "SELECT "+fields+",FALSE FROM orders o WHERE o.id=?", id))
+	if err != nil {
+		return Order{}, err
+	}
+	if err = events.Append(ctx, tx, o.event()); err != nil {
+		return Order{}, err
+	}
+	return o, tx.Commit()
+}
+
+// Finish serializes payment, cancellation and expiry on the same order row.
+// Database time is sampled after acquiring the lock, including any wait.
+func (s *Store) Finish(ctx context.Context, owner, id, target string) (Order, error) {
+	if target != "paid" && target != "cancelled" && target != "expired" {
+		return Order{}, ErrState
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Order{}, err
+	}
+	defer tx.Rollback()
+	o, err := scan(tx.QueryRowContext(ctx, orderQuery+" WHERE o.id=? AND o.owner=? FOR UPDATE", id, owner))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	if err != nil {
+		return Order{}, err
+	}
+	if o.Status == target {
+		o.Replayed = true
+		return o, nil
+	}
+	if o.Status != "held" {
+		return Order{}, ErrState
+	}
+	var due bool
+	if err = tx.QueryRowContext(ctx, "SELECT expires_at<=UTC_TIMESTAMP(6) FROM orders WHERE id=?", id).Scan(&due); err != nil {
+		return Order{}, err
+	}
+	if due {
+		o.Status = "expired"
+	} else if target == "expired" {
+		return Order{}, ErrState
+	} else {
+		o.Status = target
+	}
+	o.version++
+	if _, err = tx.ExecContext(ctx, "UPDATE orders SET status=?,version=? WHERE id=? AND status='held'", o.Status, o.version, id); err != nil {
+		return Order{}, err
+	}
+	if o.Status != "paid" {
+		res, err := tx.ExecContext(ctx, "UPDATE seats SET order_id=NULL WHERE id=? AND order_id=?", o.SeatID, id)
+		if err != nil {
+			return Order{}, err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return Order{}, fmt.Errorf("seat mismatch for %s", id)
+		}
+	}
+	if err = events.Append(ctx, tx, o.event()); err != nil {
+		return Order{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Order{}, err
+	}
+	if o.Status != target {
+		return Order{}, ErrState
+	}
+	return o, nil
+}
+
+// Expire finds overdue holds after a restart as well as during normal use.
+// Competing workers may select the same rows; Finish is idempotent.
+func (s *Store) Expire(ctx context.Context) error {
+	rows, err := s.DB.QueryContext(ctx, "SELECT id,owner FROM orders WHERE status='held' AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 100")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var batch [][2]string
+	for rows.Next() {
+		var item [2]string
+		if err := rows.Scan(&item[0], &item[1]); err != nil {
+			return err
+		}
+		batch = append(batch, item)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var first error
+	for _, item := range batch {
+		if _, err := s.Finish(ctx, item[1], item[0], "expired"); err != nil && !errors.Is(err, ErrState) && first == nil {
+			first = err
+		}
+	}
+	return first
+}

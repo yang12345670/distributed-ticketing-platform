@@ -1,0 +1,213 @@
+:root {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f3f6f6;
+  color: #142c33;
+  font-synthesis: none;
+  --teal: #00796f;
+  --muted: #62767b;
+  --line: #e2e9e9;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, dl, dd { margin: 0 }
+h2 { font-size: 20px; line-height: 1.45 }
+button {
+  font: inherit; background: none; color: inherit; border: 0; padding: 0;
+  cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 8px;
+}
+button:disabled { cursor: default }
+button:focus-visible { outline: 3px solid #e5852c; outline-offset: 3px }
+button:not(:disabled):active { transform: translateY(1px) }
+button svg, .details svg, .error svg, .sync svg, .countdown svg { width: 17px; height: 17px; flex-shrink: 0 }
+.wrap { max-width: 1176px; margin: 0 auto; padding-inline: 28px }
+header { border-bottom: 1px solid var(--line); background: white }
+nav, .brand, .details, .details span, .map-title, .legend, .legend span, .ticket-seat,
+dl div, .total, .countdown, .error, .orders-head, .order-head, .sync, .loading {
+  display: flex; align-items: center;
+}
+nav, .map-title, dl div, .total, .orders-head, .order-head { justify-content: space-between }
+nav { height: 68px }
+.brand { gap: 10px; font-size: 21px; font-weight: 750; letter-spacing: .035em }
+.brand svg {
+  width: 35px; height: 35px; background: var(--teal); padding: 5px;
+  color: white; border-radius: 11px;
+}
+.orders-button { border: 1px solid #dbe4e4; border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 550 }
+.orders-button:hover, .secondary:hover, .orders-head button:hover { background: #f0f5f4 }
+.orders-button i { background: #d35b29; border-radius: 50%; width: 7px; height: 7px }
+main { padding-block: 24px 36px }
+.poster {
+  background: #092b3d url(./tides.svg) center right / cover no-repeat;
+  border-radius: 18px; padding: 34px 40px; color: #fff;
+  display: flex; justify-content: center; flex-direction: column; min-height: 196px;
+}
+.eyebrow {
+  display: flex; gap: 12px; align-items: center; font-weight: 650; font-size: 12px;
+  letter-spacing: .24em; color: #a1eee2;
+}
+.eyebrow::before { content: ''; width: 32px; height: 1px; background: currentColor }
+h1 { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.35; letter-spacing: .025em; margin: 12px 0 22px }
+.details { color: #e8f1f2; gap: 22px; font-size: 14px; font-weight: 480; flex-wrap: wrap }
+.details span { gap: 8px }
+.details svg { color: #a1eee2 }
+.layout {
+  margin-top: 22px; display: grid; grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start; gap: 22px;
+}
+.card {
+  border: 1px solid var(--line); border-radius: 18px; background: #fff;
+  padding: 25px 28px; box-shadow: 0 3px 8px #13394004;
+}
+.legend { font-size: 13px; color: #52656b; gap: 16px }
+.legend span { gap: 6px }
+.map { container-type: inline-size; padding-bottom: 34px }
+.stage {
+  width: 65%; position: relative; text-align: center; margin: 23px auto 24px;
+  font-weight: 550; color: #536d72; font-size: 13px; letter-spacing: .3em;
+}
+.stage svg { width: 100%; display: block; height: 39px }
+.stage span { position: absolute; inset: 18% 0 auto; padding-left: .3em }
+.rows { max-width: 616px; margin-inline: auto; display: grid; gap: clamp(4px, 1.5cqw, 10px) }
+.seat-row {
+  display: grid; grid-template-columns: .7fr repeat(6, 1fr) .6fr repeat(6, 1fr) .7fr;
+  align-items: center; gap: clamp(3px, 1.3cqw, 9px); text-align: center;
+  font: 550 clamp(10px, 2cqw, 13px) Arial, sans-serif;
+  color: #687c80;
+}
+.seat-row button:nth-of-type(7) { grid-column: 9 }
+.seat-row:nth-child(5) { margin-top: clamp(6px, 1.5cqw, 12px) }
+.chair {
+  border-radius: 24% 24% 17% 17% / 32% 32% 20% 20%; aspect-ratio: 1.1;
+  box-shadow: inset 0 -3px 0 #005b5512; border: 1px solid; font-size: clamp(10px, 1.9cqw, 12px);
+}
+.chair svg { width: 55%; height: 60% }
+.legend .chair { width: 16px; box-shadow: none; display: block }
+.available { color: #0b756e; background: #e8f8f5; border-color: #79c6bb }
+.selected, .available:enabled:hover { color: white; border-color: var(--teal); background: var(--teal) }
+.held { background: repeating-linear-gradient(130deg, #fff7e7, #fff7e7 4px, #fae9cb 4px, #fae9cb 6px); border-color: #e6c079; color: #855410 }
+.sold { background: #e8edef; border-color: #d8e0e2; color: #75858a; box-shadow: none }
+.checkout h2 { margin-bottom: 22px }
+dl { display: grid; gap: 18px; font-size: 15px }
+dt, .muted, .hint, .code, .centered p, .sync, .loading { color: var(--muted) }
+dd { font-weight: 550 }
+dd .muted { font-weight: 400 }
+.selected-label {
+  background: #e5f7f3; color: var(--teal); padding: 4px 8px; border-radius: 6px;
+}
+.total { border-top: 1px dashed #d3dfdf; margin: 24px 0 18px; padding-top: 20px; font-weight: 550 }
+.total strong { font-size: 30px; line-height: 1; color: var(--teal); font-weight: 700 }
+.total small { font-size: 19px; margin-right: 3px }
+.primary, .secondary { font-weight: 600; height: 48px; width: 100%; border-radius: 10px }
+.primary { background: var(--teal); color: white }
+.primary:enabled:hover { background: #00695f }
+.primary:disabled { background: #dce7e6; color: #54726f }
+.secondary { color: var(--muted); margin-top: 8px; font-size: 14px }
+.hint { line-height: 1.6; margin-top: 15px; font-size: 12px; text-align: center }
+.countdown {
+  padding: 12px; border-radius: 10px; background: #fff5de; color: #8d5510;
+  gap: 6px; margin-bottom: 22px; font-size: 14px;
+}
+.countdown b { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 17px }
+.centered {
+  min-height: 430px; text-align: center; padding-block: 38px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.round-icon {
+  width: 56px; height: 56px; border-radius: 50%; background: #e0f5f0; color: var(--teal);
+  display: grid; place-items: center; margin-bottom: 16px;
+}
+.centered h2 { margin-bottom: 22px }
+.centered p { font-size: 14px; line-height: 1.8 }
+.position { font-size: 48px; color: var(--teal); margin: 4px 0 10px }
+.sync, .loading { justify-content: center; gap: 8px; font-size: 13px; margin: 36px 0 0 }
+.spin { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none } }
+.ticket {
+  background: #092b3d url(./tides.svg) right top / auto 115px no-repeat;
+  width: min(100%, 420px); padding: 24px 24px 18px; position: relative; isolation: isolate;
+  border-radius: 14px; text-align: left; color: white;
+}
+.ticket::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(#092b3d33, #092b3d 110px); border-radius: inherit;
+}
+.ticket h3 { font-size: 21px; margin: 36px 0 8px }
+.ticket p, .ticket .code { color: #c2d4d9 }
+.ticket-seat { border-top: 1px dashed #85aabb; gap: 10px; font-size: 22px; font-weight: 600; margin: 18px 0 10px; padding-top: 14px }
+.code { font-size: 12px; overflow-wrap: anywhere }
+.error { border: 1px solid #ffc6ae; background: #fff4ef; color: #993911; padding: 14px; font-size: 14px; border-radius: 12px; margin-bottom: 20px; gap: 8px }
+.error button { margin-left: auto; flex-shrink: 0; font-weight: 600 }
+dialog {
+  border-radius: 18px; border: 0; width: min(92vw, 480px);
+  max-height: 75dvh; padding: 24px; color: inherit;
+}
+dialog::backdrop { background: #09233166 }
+.orders-head button { width: 34px; height: 34px; border-radius: 50% }
+dialog > p { font-size: 14px; margin-block: 10px 20px }
+.empty { padding: 35px 0; text-align: center; color: var(--muted) }
+.order { padding-block: 18px; border-top: 1px solid var(--line); font-size: 14px }
+.order-head { margin-bottom: 10px }
+.order-head button { color: var(--teal) }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: minmax(0, 1fr) 284px; gap: 16px }
+  .card { padding: 20px }
+  .wrap { padding-inline: 20px }
+  .poster { padding-inline: 28px; min-height: 176px }
+  .legend { gap: 10px }
+}
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr) }
+  .poster { background-size: auto 100%; padding: 24px; min-height: 154px }
+  .details { flex-direction: column; align-items: start; gap: 6px; font-size: 13px }
+  h1 { margin: 8px 0 14px }
+  .checkout h2 { margin-bottom: 14px }
+  .checkout dl { display: flex; flex-wrap: wrap; gap: 12px 22px }
+  .checkout dl div { gap: 8px; font-size: 14px }
+  .checkout .total { margin: 18px 0 12px; padding-top: 16px }
+  .centered { min-height: 300px }
+}
+@media (max-width: 630px) {
+  .wrap { padding-inline: 12px }
+  nav { height: 56px }
+  .brand { font-size: 18px; gap: 7px }
+  .brand svg { width: 30px; height: 30px }
+  .orders-button { font-size: 13px; padding: 6px 10px }
+  main { padding-top: 12px }
+  .poster {
+    padding: 16px; min-height: 136px; border-radius: 14px;
+    background-image: linear-gradient(90deg,#092b3d 0%,#092b3da8 55%,transparent 95%), url(./tides.svg);
+    background-position: center, right -84px top;
+    background-size: cover, auto 100%;
+  }
+  .eyebrow { font-size: 10px; gap: 8px }
+  .eyebrow::before { width: 20px }
+  h1 { font-size: clamp(18px, 5.3vw, 26px) }
+  h2 { font-size: 17px }
+  .details { font-size: 12px; gap: 5px }
+  .details svg { width: 14px; height: 14px }
+  .layout { margin-top: 12px; gap: 12px }
+  .card { border-radius: 14px; padding: 16px }
+  .map { padding: 14px 8px 18px }
+  .map-title { margin-inline: 6px }
+  .legend { font-size: 11px; gap: 7px }
+  .legend span { gap: 3px }
+  .legend .chair { width: 12px }
+  .stage { margin: 14px auto 12px; font-size: 11px }
+  .stage svg { height: 28px }
+  .seat-row { grid-template-columns: .6fr repeat(6, 1fr) .15fr repeat(6, 1fr) .6fr; gap: 3px }
+  .seat-row .chair { aspect-ratio: .9; box-shadow: none; font-size: 11px }
+  .checkout dl div:first-child { display: none }
+  .checkout h2 { margin-bottom: 12px }
+  .checkout dl { justify-content: space-between }
+  .checkout .total { margin: 12px 0 0; padding: 12px 0 0; height: 56px }
+  .checkout .total strong { font-size: 25px; margin-left: 8px; margin-right: auto }
+  .checkout .primary { display: flex; width: 55%; margin: -44px 0 0 auto; height: 44px }
+  .hint { margin-top: 10px }
+  .ticket { padding-inline: 18px }
+}
+@media (max-width: 375px) {
+  .map-title { flex-direction: column; align-items: start; gap: 10px }
+  .seat-row { gap: 2px }
+  .seat-row .chair { aspect-ratio: .8; font-size: 10px }
+}
