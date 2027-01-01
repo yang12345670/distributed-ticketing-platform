@@ -8,9 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"time"
-
-	"github.com/go-sql-driver/mysql"
 )
 
 // Event includes the whole order so a terminal transition can arrive first.
@@ -83,48 +82,114 @@ func (e Event) valid() bool {
 	return false
 }
 
-func apply(ctx context.Context, db *sql.DB, payload []byte) error {
-	var e Event
-	if json.Unmarshal(payload, &e) != nil || !e.valid() {
-		// A malformed record must not stall the partition. Legitimate snapshots
-		// stay due for redelivery until a byte-identical copy is processed.
-		log.Print("events: ignoring malformed Kafka order")
+// repeated joins server-side parameter lists. Only the number of placeholders
+// varies; payloads and order data always use bound parameters.
+func repeated(tuple string, count int) string {
+	return strings.TrimSuffix(strings.Repeat(tuple+",", count), ",")
+}
+
+// apply writes all matching snapshots and acknowledges them atomically. Kafka
+// deliveries may be duplicated, out of order, or from an old database.
+func apply(ctx context.Context, db *sql.DB, payloads ...[]byte) error {
+	byPayload := make(map[string]Event, len(payloads))
+	pairs := make([]any, 0, 2*len(payloads))
+	for _, payload := range payloads {
+		if _, seen := byPayload[string(payload)]; seen {
+			continue
+		}
+		var e Event
+		if json.Unmarshal(payload, &e) != nil || !e.valid() {
+			log.Print("events: ignoring malformed Kafka order")
+			continue
+		}
+		byPayload[string(payload)] = e
+		pairs = append(pairs, e.OrderID, e.Version)
+	}
+	if len(pairs) == 0 {
 		return nil
 	}
-	tx, err := db.BeginTx(ctx, nil)
+
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// Only consume snapshots committed by this database. An old broker log
-	// surviving a database reset cannot resurrect unrelated tickets.
-	result, err := tx.ExecContext(ctx, `INSERT INTO inbox (order_id,version,processed_at)
-		SELECT order_id,version,UTC_TIMESTAMP(6) FROM outbox
-		WHERE order_id=? AND version=? AND payload=?`, e.OrderID, e.Version, payload)
-	var duplicate *mysql.MySQLError
-	if errors.As(err, &duplicate) && duplicate.Number == 1062 {
-		return nil
-	}
+	// Resolve event keys without locks. Both this consumer and the relay's
+	// publish acknowledgement must then lock outbox rows in PRIMARY order.
+	// Locking directly via (order_id, version) inverts the order for random
+	// order IDs and can deadlock with the relay on the same batch.
+	keys, err := tx.QueryContext(ctx, `SELECT id FROM outbox FORCE INDEX (event_key)
+    WHERE (order_id,version) IN (`+repeated("(?,?)", len(pairs)/2)+")", pairs...)
 	if err != nil {
 		return err
 	}
-	if n, err := result.RowsAffected(); err != nil || n == 0 {
+	defer keys.Close()
+	var candidates []any
+	for keys.Next() {
+		var id uint64
+		if err := keys.Scan(&id); err != nil {
+			return err
+		}
+		candidates = append(candidates, id)
+	}
+	if err := keys.Err(); err != nil || len(candidates) == 0 {
 		return err
 	}
 
+	// Recheck the lease and the exact payload under lock. Concurrent replays
+	// can safely race with the nonlocking candidate lookup above.
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.order_id,o.version,o.payload
+  FROM outbox o FORCE INDEX (PRIMARY)
+  LEFT JOIN inbox i ON i.order_id=o.order_id AND i.version=o.version
+  WHERE o.id IN (`+repeated("?", len(candidates))+`)
+  AND o.next_attempt IS NOT NULL AND i.order_id IS NULL ORDER BY o.id FOR UPDATE`, candidates...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids, inbox, snapshots []any
+	for rows.Next() {
+		var id uint64
+		var orderID string
+		var version int
+		var payload []byte
+		if err := rows.Scan(&id, &orderID, &version, &payload); err != nil {
+			return err
+		}
+		e, ok := byPayload[string(payload)]
+		if !ok || e.OrderID != orderID || e.Version != version {
+			continue
+		}
+		ids = append(ids, id)
+		inbox = append(inbox, orderID, version)
+		snapshots = append(snapshots, orderID, e.Owner, e.SeatID, e.Status, e.Price, version,
+			e.ExpiresAt.UTC(), e.CreatedAt.UTC())
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	n := len(ids)
+	if n == 0 {
+		return nil
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO inbox (order_id,version,processed_at) VALUES `+
+		repeated("(?,?,UTC_TIMESTAMP(6))", n), inbox...)
+	if err != nil {
+		return err
+	}
 	// All fields except status and version are immutable for an order.
 	_, err = tx.ExecContext(ctx, `INSERT INTO order_projection
-		(order_id,owner,seat_id,status,price,version,expires_at,created_at)
-		VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
-		status=IF(version < ?, ?, status), version=GREATEST(version, ?)`,
-		e.OrderID, e.Owner, e.SeatID, e.Status, e.Price, e.Version, e.ExpiresAt.UTC(), e.CreatedAt.UTC(),
-		e.Version, e.Status, e.Version)
+		(order_id,owner,seat_id,status,price,version,expires_at,created_at) VALUES `+
+		repeated("(?,?,?,?,?,?,?,?)", n)+` AS incoming ON DUPLICATE KEY UPDATE
+		status=IF(order_projection.version < incoming.version, incoming.status, order_projection.status),
+		version=GREATEST(order_projection.version, incoming.version)`, snapshots...)
 	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE outbox SET next_attempt=NULL,
-		published_at=COALESCE(published_at,UTC_TIMESTAMP(6)) WHERE order_id=? AND version=?`, e.OrderID, e.Version)
+		published_at=COALESCE(published_at,UTC_TIMESTAMP(6)) WHERE id IN (`+repeated("?", n)+")", ids...)
 	if err != nil {
 		return err
 	}

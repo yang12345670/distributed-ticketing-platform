@@ -1,0 +1,599 @@
+{
+  "StartUTC": "2027-01-01T23:42:13.547207Z",
+  "Users": 100000,
+  "Workers": 128,
+  "MaxActive": 100,
+  "ConfiguredRampMS": 20000,
+  "ActualRampMS": 20000,
+  "HoldMS": 60000,
+  "Session": {
+    "Requests": 100000,
+    "P50us": 816,
+    "P95us": 3074,
+    "P99us": 4569,
+    "MaxUs": 9589
+  },
+  "Join": {
+    "Requests": 100000,
+    "P50us": 98,
+    "P95us": 239,
+    "P99us": 1312,
+    "MaxUs": 60317
+  },
+  "Renewal": {
+    "Requests": 1699784,
+    "P50us": 202,
+    "P95us": 1279,
+    "P99us": 3589,
+    "MaxUs": 59825
+  },
+  "SteadyPoll": {
+    "Requests": 1499713,
+    "P50us": 223,
+    "P95us": 1345,
+    "P99us": 3656,
+    "MaxUs": 15439
+  },
+  "SteadyScheduleLag": {
+    "Requests": 1499713,
+    "P50us": 15,
+    "P95us": 99,
+    "P99us": 856,
+    "MaxUs": 14536
+  },
+  "SteadyRPS": 24995.216666666667,
+  "MinSteadyPollsPerUser": 12,
+  "Errors": 0,
+  "Samples": [
+    {
+      "ElapsedMS": 0,
+      "Waiting": 99940,
+      "Heartbeats": 99940,
+      "LiveWaiting": 99940,
+      "Active": 60,
+      "LiveActive": 60,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 1000,
+      "Waiting": 99938,
+      "Heartbeats": 99938,
+      "LiveWaiting": 99938,
+      "Active": 62,
+      "LiveActive": 62,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 2000,
+      "Waiting": 99936,
+      "Heartbeats": 99936,
+      "LiveWaiting": 99936,
+      "Active": 64,
+      "LiveActive": 64,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 3000,
+      "Waiting": 99934,
+      "Heartbeats": 99934,
+      "LiveWaiting": 99934,
+      "Active": 66,
+      "LiveActive": 66,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 4000,
+      "Waiting": 99932,
+      "Heartbeats": 99932,
+      "LiveWaiting": 99932,
+      "Active": 68,
+      "LiveActive": 68,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 5000,
+      "Waiting": 99930,
+      "Heartbeats": 99930,
+      "LiveWaiting": 99930,
+      "Active": 70,
+      "LiveActive": 70,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 6000,
+      "Waiting": 99928,
+      "Heartbeats": 99928,
+      "LiveWaiting": 99928,
+      "Active": 72,
+      "LiveActive": 72,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 7000,
+      "Waiting": 99926,
+      "Heartbeats": 99926,
+      "LiveWaiting": 99926,
+      "Active": 74,
+      "LiveActive": 74,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 8000,
+      "Waiting": 99924,
+      "Heartbeats": 99924,
+      "LiveWaiting": 99924,
+      "Active": 76,
+      "LiveActive": 76,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 9000,
+      "Waiting": 99922,
+      "Heartbeats": 99922,
+      "LiveWaiting": 99922,
+      "Active": 78,
+      "LiveActive": 78,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 10000,
+      "Waiting": 99920,
+      "Heartbeats": 99920,
+      "LiveWaiting": 99920,
+      "Active": 80,
+      "LiveActive": 80,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 11000,
+      "Waiting": 99918,
+      "Heartbeats": 99918,
+      "LiveWaiting": 99918,
+      "Active": 82,
+      "LiveActive": 82,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 12000,
+      "Waiting": 99916,
+      "Heartbeats": 99916,
+      "LiveWaiting": 99916,
+      "Active": 84,
+      "LiveActive": 84,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 13000,
+      "Waiting": 99914,
+      "Heartbeats": 99914,
+      "LiveWaiting": 99914,
+      "Active": 86,
+      "LiveActive": 86,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 14000,
+      "Waiting": 99912,
+      "Heartbeats": 99912,
+      "LiveWaiting": 99912,
+      "Active": 88,
+      "LiveActive": 88,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 15000,
+      "Waiting": 99910,
+      "Heartbeats": 99910,
+      "LiveWaiting": 99910,
+      "Active": 90,
+      "LiveActive": 90,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 16000,
+      "Waiting": 99908,
+      "Heartbeats": 99908,
+      "LiveWaiting": 99908,
+      "Active": 92,
+      "LiveActive": 92,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 17000,
+      "Waiting": 99906,
+      "Heartbeats": 99906,
+      "LiveWaiting": 99906,
+      "Active": 94,
+      "LiveActive": 94,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 18000,
+      "Waiting": 99904,
+      "Heartbeats": 99904,
+      "LiveWaiting": 99904,
+      "Active": 96,
+      "LiveActive": 96,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 19000,
+      "Waiting": 99902,
+      "Heartbeats": 99902,
+      "LiveWaiting": 99902,
+      "Active": 98,
+      "LiveActive": 98,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 20000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 21000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 22000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 23000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 24000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 25000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 26000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 27002,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 28000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 29000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 30000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 31000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 32000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 33000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 34000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 35000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 36000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 37000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 38000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 39000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 40000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 41000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 42000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 43000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 44000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 45000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 46000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 47000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 48000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 49000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 50000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 51000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 52000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 53000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 54000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 55000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 56000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 57000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 58000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 59000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    },
+    {
+      "ElapsedMS": 60000,
+      "Waiting": 99900,
+      "Heartbeats": 99900,
+      "LiveWaiting": 99900,
+      "Active": 100,
+      "LiveActive": 100,
+      "Sequence": 100000
+    }
+  ],
+  "Pass": true
+}

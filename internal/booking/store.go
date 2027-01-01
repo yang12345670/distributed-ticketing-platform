@@ -113,9 +113,9 @@ func (s *Store) List(ctx context.Context, owner string) ([]Order, error) {
 	return orders, rows.Err()
 }
 
-func (s *Store) previous(ctx context.Context, owner, seat, request string) (Order, error) {
+func (s *Store) replay(ctx context.Context, owner, seat, request string) (Order, error) {
 	o, err := scan(s.DB.QueryRowContext(ctx, orderQuery+" WHERE o.owner=? AND o.request_id=?", owner, request))
-	if err == nil && seat != o.SeatID {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && seat != o.SeatID) {
 		return Order{}, ErrConflict
 	}
 	return o, err
@@ -125,17 +125,16 @@ func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	id := hex.EncodeToString(nonce[:])
-	if request == "" {
-		request = id
-	} else if o, err := s.previous(ctx, owner, seat, request); !errors.Is(err, sql.ErrNoRows) {
-		return o, err
-	}
 	key := "ticket:seat:" + seat
 	ok, err := acquire.Run(ctx, s.Redis, []string{key}, id, 5000).Int()
 	if err != nil {
 		return Order{}, err
 	}
 	if ok != 1 {
+		// A previous request may have committed just before releasing the guard.
+		if request != "" {
+			return s.replay(ctx, owner, seat, request)
+		}
 		return Order{}, ErrConflict
 	}
 	defer func() {
@@ -145,13 +144,15 @@ func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order
 			slog.Warn("seat guard will expire", "error", err)
 		}
 	}()
-	o, err := s.claim(ctx, id, owner, seat, request)
+	// UNIQUE(owner,request_id) already serializes retries. Look up the
+	// previous order only on a collision, keeping new holds to one transaction.
+	if request == "" {
+		request = id
+	}
+	o, err := retryDeadlock(ctx, func() (Order, error) { return s.claim(ctx, id, owner, seat, request) })
 	var duplicate *mysql.MySQLError
 	if errors.As(err, &duplicate) && duplicate.Number == 1062 {
-		if prev, e := s.previous(ctx, owner, seat, request); !errors.Is(e, sql.ErrNoRows) {
-			return prev, e
-		}
-		return Order{}, ErrConflict
+		return s.replay(ctx, owner, seat, request)
 	}
 	return o, err
 }
@@ -189,6 +190,10 @@ func (s *Store) claim(ctx context.Context, id, owner, seat, request string) (Ord
 // Finish serializes payment, cancellation and expiry on the same order row.
 // Database time is sampled after acquiring the lock, including any wait.
 func (s *Store) Finish(ctx context.Context, owner, id, target string) (Order, error) {
+	return retryDeadlock(ctx, func() (Order, error) { return s.finishOnce(ctx, owner, id, target) })
+}
+
+func (s *Store) finishOnce(ctx context.Context, owner, id, target string) (Order, error) {
 	if target != "paid" && target != "cancelled" && target != "expired" {
 		return Order{}, ErrState
 	}

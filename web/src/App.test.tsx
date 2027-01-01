@@ -192,3 +192,14 @@ test('invalid stored sessions can be replaced on retry', async () => {
   expect(db.issued).toBe(1)
   expect(localStorage.getItem('soundstage.session')).toEqual('user')
 })
+
+test('multi-letter venue rows keep the row and seat number separate', async () => {
+  const db = backend()
+  db.seats = [{id: 'ABC9', status: 'available'}, {id: 'AB12', status: 'sold'}]
+  render(<App/>)
+  const choice = await screen.findByRole('button', {name: 'Row ABC, Seat 9, Available'})
+  expect(choice).toHaveTextContent('9')
+  expect(button('Row AB, Seat 12, Sold')).toBeDisabled()
+  fireEvent.click(choice)
+  expect(screen.getByText('Row ABC, Seat 9')).toBeVisible()
+})

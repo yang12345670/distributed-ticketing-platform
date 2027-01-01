@@ -40,7 +40,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-func database(t *testing.T, id string) *sql.DB {
+func database(t *testing.T, ids ...string) *sql.DB {
 	t.Helper()
 	dsn := os.Getenv("TEST_DSN")
 	if dsn == "" {
@@ -58,9 +58,11 @@ func database(t *testing.T, id string) *sql.DB {
 		check(t, err)
 	}
 	t.Cleanup(func() {
-		for _, name := range []string{"inbox", "order_projection", "outbox"} {
-			if _, err := db.Exec("DELETE FROM "+name+" WHERE order_id=?", id); err != nil {
-				t.Error(err)
+		for _, id := range ids {
+			for _, name := range []string{"inbox", "order_projection", "outbox"} {
+				if _, err := db.Exec("DELETE FROM "+name+" WHERE order_id=?", id); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	})
@@ -156,6 +158,55 @@ func TestConsumerRollback(t *testing.T) {
 	check(t, apply(t.Context(), db, held))
 	if count(t, db, e.OrderID, "order_projection WHERE order_id=? AND status='held'") != 1 {
 		t.Fatal("projection was not retried")
+	}
+}
+
+func TestBatchAtomicityAndReplay(t *testing.T) {
+	a, b := snapshot(), snapshot()
+	b.OrderID = a.OrderID + "-second"
+	b.SeatID, b.Owner = "B2", "second"
+	db := database(t, a.OrderID, b.OrderID)
+	ctx := t.Context()
+	heldA, heldB := appendEvent(t, db, a), appendEvent(t, db, b)
+	a.Status, a.Version = "paid", 2
+	b.Status, b.Version = "paid", 2
+	paidA, paidB := appendEvent(t, db, a), appendEvent(t, db, b)
+	forged := b
+	forged.Status = "cancelled"
+	invalid, err := json.Marshal(forged)
+	check(t, err)
+
+	// Force a write failure after inbox insertion for the whole batch.
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec("CREATE TEMPORARY TABLE order_projection (unavailable INT)")
+	check(t, err)
+	if err := apply(ctx, db, paidA, heldB, heldA, paidB); err == nil {
+		t.Fatal("expected batch projection failure")
+	}
+	_, err = db.Exec("DROP TEMPORARY TABLE order_projection")
+	check(t, err)
+	for _, id := range []string{a.OrderID, b.OrderID} {
+		if count(t, db, id, "inbox WHERE order_id=?") != 0 ||
+			count(t, db, id, "outbox WHERE order_id=? AND next_attempt IS NOT NULL") != 2 {
+			t.Fatal("projection failure partially acknowledged a batch")
+		}
+	}
+
+	// Reorder two versions, duplicate a message, and deliver an altered
+	// snapshot for an otherwise legitimate key. Keep that version pending.
+	check(t, apply(ctx, db, paidA, heldB, heldA, paidA, invalid, []byte("malformed")))
+	assertPaid(t, db, a)
+	if count(t, db, b.OrderID, "order_projection WHERE order_id=? AND status='held'") != 1 ||
+		count(t, db, b.OrderID, "outbox WHERE order_id=? AND version=2 AND next_attempt IS NOT NULL") != 1 {
+		t.Fatal("altered payment affected the second ticket")
+	}
+
+	// An invalid copy after the valid one in the same batch must never
+	// prevent exact matching. Replay everything after the commit.
+	for range 2 {
+		check(t, apply(ctx, db, heldA, paidB, invalid, heldB, paidA))
+		assertPaid(t, db, a)
+		assertPaid(t, db, b)
 	}
 }
 

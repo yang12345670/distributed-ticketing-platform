@@ -21,10 +21,12 @@ local function live(key, member)
     return untilMs and tonumber(untilMs) > now
 end
 
-if live(active, token) then
+local previous = redis.call('ZSCORE', active, token)
+local renewing = previous and tonumber(previous) > now
+if renewing then
     redis.call('ZADD', active, lease, token)
 else
-    redis.call('ZREM', active, token)
+    if previous then redis.call('ZREM', active, token) end
     if not live(heartbeat, token) or not redis.call('ZSCORE', waiting, token) then
         local seq = redis.call('HINCRBY', bucket, 'sequence', 1)
         redis.call('ZADD', waiting, seq, token)
@@ -38,30 +40,37 @@ local depth = redis.call('ZCARD', waiting)
 local ms = tonumber(redis.call('GET', latency) or 0)
 local pressure = (100 / math.max(100, ms)) * (limit / math.max(limit, depth))
 rate = rate * math.max(0.1, pressure)
-local burst = math.max(1, math.floor(rate))
-local state = redis.call('HMGET', bucket, 'tokens', 'last')
-local elapsed = math.max(0, now - tonumber(state[2] or now))
-local tokens = math.min(burst, tonumber(state[1] or burst) + rate*elapsed/1000)
+-- When the room is full an arriving poll cannot spend tokens. Defer
+-- refilling the bucket until capacity opens, using elapsed server time.
+-- The next refill is still capped at one burst at the then-current rate.
+local free = limit - redis.call('ZCARD', active)
+if free > 0 and depth > 0 then
+    local burst = math.max(1, math.floor(rate))
+    local state = redis.call('HMGET', bucket, 'tokens', 'last')
+    local elapsed = math.max(0, now - tonumber(state[2] or now))
+    local tokens = math.min(burst, tonumber(state[1] or burst) + rate*elapsed/1000)
 
--- Any caller can advance the FIFO. Reserve leases for clients at the front
--- so a fast poller can't jump the queue. Check heartbeat again in case the
--- sweep above hit its batch limit.
-local slots = math.min(limit - redis.call('ZCARD', active), math.floor(tokens))
-for i = 1, math.min(depth,128) do
-    if slots <= 0 then break end
-    local head = redis.call('ZPOPMIN', waiting)[1]
-    if live(heartbeat, head) then
-        redis.call('ZADD', active, lease, head)
-        slots = slots - 1
-        tokens = tokens - 1
+    -- Any caller can advance the FIFO. Reserve leases for clients at the front
+    -- so a fast poller can't jump the queue. Check heartbeat again in case the
+    -- sweep above hit its batch limit.
+    local slots = math.min(free, math.floor(tokens))
+    for i = 1, math.min(depth,128) do
+        if slots <= 0 then break end
+        local head = redis.call('ZPOPMIN', waiting)[1]
+        if live(heartbeat, head) then
+            redis.call('ZADD', active, lease, head)
+            slots = slots - 1
+            tokens = tokens - 1
+        end
+        redis.call('ZREM', heartbeat, head)
+        depth = depth - 1
     end
-    redis.call('ZREM', heartbeat, head)
-    depth = depth - 1
+    redis.call('HSET', bucket, 'tokens', tokens, 'last', now)
 end
-redis.call('HSET', bucket, 'tokens', tokens, 'last', now)
 -- Discard idle room state even if polling ceases altogether.
 for i = 1,4 do redis.call('EXPIRE', KEYS[i], 90) end
 
+if renewing then return {1, 0, depth, 5000} end
 local rank = redis.call('ZRANK', waiting, token)
 if not rank then return {1, 0, depth, 5000} end
 local retry = math.min(4000, math.max(1000, math.ceil(1000*(rank+1)/rate)))

@@ -9,7 +9,9 @@ import { useTicketing } from './useTicketing'
 type Booking = ReturnType<typeof useTicketing>
 const seatStatus = { available: 'Available', held: 'Held', sold: 'Sold', selected: 'Selected' }
 const orderStatus = { held: 'Awaiting payment', cancelled: 'Cancelled', expired: 'Expired', paid: 'Paid' }
-const seatLabel = (id: string) => 'Row ' + id[0] + ', Seat ' + id.slice(1)
+const seatRow = (id: string) => id.replace(/\d+$/, '')
+const seatNumber = (id: string) => id.slice(seatRow(id).length)
+const seatLabel = (id: string) => 'Row ' + seatRow(id) + ', Seat ' + seatNumber(id)
 const performanceTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: 'short', day: 'numeric',
   weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: true,
@@ -31,7 +33,7 @@ function SeatMap({ seats, selection, onSelect, locked }: {
 }) {
   const rows = new Map<string, Seat[]>()
   for (const seat of seats) {
-    const row = seat.id[0]
+    const row = seatRow(seat.id)
     if (!rows.has(row)) rows.set(row, [])
     rows.get(row)!.push(seat)
   }
@@ -58,13 +60,13 @@ function SeatMap({ seats, selection, onSelect, locked }: {
     <div className="rows">
       {[...rows.keys()].sort().map(row => <div key={row} className="seat-row">
         <span>{row}</span>
-        {rows.get(row)!.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).map(seat => {
+        {rows.get(row)!.sort((a, b) => Number(seatNumber(a.id)) - Number(seatNumber(b.id))).map(seat => {
           const chosen = seat.id === selection
           const kind = chosen ? 'selected' : seat.status
           return <button key={seat.id} className={'chair ' + kind} aria-pressed={chosen}
             aria-label={seatLabel(seat.id) + ', ' + seatStatus[kind]}
             disabled={locked || seat.status !== 'available'} onClick={() => onSelect(seat.id)}>
-            {chosen ? <Check strokeWidth={3} /> : seat.id.slice(1)}
+            {chosen ? <Check strokeWidth={3} /> : seatNumber(seat.id)}
           </button>
         })}
         <span>{row}</span>

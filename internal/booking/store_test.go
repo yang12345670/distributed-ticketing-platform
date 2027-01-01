@@ -199,3 +199,35 @@ func TestOutboxFailureRollsBackSeat(t *testing.T) {
 		t.Fatal("partial transaction committed")
 	}
 }
+
+func TestRetryAcrossGuardAndCancellation(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	user := owner(t, s)
+	held, err := s.Reserve(ctx, user, "D7", "retry-me")
+	must(t, err)
+	// Model a committed request whose Redis unlock is still in flight.
+	key := []string{"ticket:seat:D7"}
+	guard := rand.Text()
+	ok, err := acquire.Run(ctx, s.Redis, key, guard, 5000).Int()
+	must(t, err)
+	if ok != 1 {
+		t.Fatal("could not establish guard")
+	}
+	retry, err := s.Reserve(ctx, user, "D7", "retry-me")
+	must(t, err)
+	if retry.ID != held.ID {
+		t.Fatal("committed hold not replayed under guard")
+	}
+	if _, err := s.Reserve(ctx, owner(t, s), "D7", "retry-me"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("foreign retry: %v", err)
+	}
+	must(t, release.Run(ctx, s.Redis, key, guard).Err())
+	_, err = s.Finish(ctx, user, held.ID, "cancelled")
+	must(t, err)
+	retry, err = s.Reserve(ctx, user, "D7", "retry-me")
+	must(t, err)
+	if retry.ID != held.ID || retry.Status != "cancelled" || count(t, s, "seats WHERE id='D7' AND order_id IS NULL") != 1 {
+		t.Fatalf("retry restored a cancelled seat: %+v", retry)
+	}
+}

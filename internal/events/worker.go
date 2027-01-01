@@ -6,11 +6,12 @@ import (
 	"errors"
 	"log"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/segmentio/kafka-go"
 )
+
+const batchLimit = 256
 
 // Run blocks until ctx is cancelled. Every replica may run a worker against
 // the same database and Kafka topic. Producers and consumers retry separately.
@@ -36,13 +37,13 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 	}
 	writer := &kafka.Writer{
 		Addr: kafka.TCP(broker), Topic: topic, Balancer: &kafka.Hash{},
-		RequiredAcks: kafka.RequireAll, BatchTimeout: 10 * time.Millisecond,
+		RequiredAcks: kafka.RequireAll, BatchSize: batchLimit, BatchTimeout: 5 * time.Millisecond,
 		MaxAttempts: 2, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
 	}
 	defer writer.Close()
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{broker}, Topic: topic, GroupID: topic + ".projection",
-		MaxWait: 250 * time.Millisecond, StartOffset: kafka.FirstOffset,
+		MaxWait: 250 * time.Millisecond, StartOffset: kafka.FirstOffset, QueueCapacity: 4 * batchLimit,
 		// A broker outage can prevent a shutting-down consumer from leaving its
 		// group. Bound how long its replacement waits for a missed heartbeat.
 		HeartbeatInterval: 2 * time.Second, SessionTimeout: 10 * time.Second,
@@ -62,7 +63,7 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 		} else if n == 0 {
 			select {
 			case <-ctx.Done():
-			case <-time.After(200 * time.Millisecond):
+			case <-time.After(50 * time.Millisecond):
 			}
 		}
 	}
@@ -97,7 +98,7 @@ func publish(ctx context.Context, db *sql.DB, w publisher) (int, error) {
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx, `SELECT id,order_id,payload FROM outbox
 		WHERE next_attempt<=UTC_TIMESTAMP(6)
-		ORDER BY next_attempt,id LIMIT 128 FOR UPDATE SKIP LOCKED`)
+		ORDER BY next_attempt,id LIMIT ? FOR UPDATE SKIP LOCKED`, batchLimit)
 	if err != nil {
 		return 0, err
 	}
@@ -119,7 +120,7 @@ func publish(ctx context.Context, db *sql.DB, w publisher) (int, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	in := " WHERE id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+	in := " WHERE id IN (" + repeated("?", len(ids)) + ")"
 	if _, err := tx.ExecContext(ctx, `UPDATE outbox SET next_attempt=UTC_TIMESTAMP(6)+INTERVAL 10 SECOND`+in, ids...); err != nil {
 		return 0, err
 	}
@@ -142,10 +143,28 @@ func consume(ctx context.Context, db *sql.DB, r *kafka.Reader) {
 			}
 			continue
 		}
+		// Bound the wait on quiet topics. Once fetched, every message stays
+		// in the batch until its transaction commits or this reader stops.
+		batch := []kafka.Message{m}
+		payloads := [][]byte{m.Value}
+		window, cancel := context.WithTimeout(ctx, 8*time.Millisecond)
+		for len(batch) < batchLimit {
+			next, fetchErr := r.FetchMessage(window)
+			if fetchErr != nil {
+				if window.Err() == nil {
+					log.Printf("events: fetch during batch: %v", fetchErr)
+				}
+				break
+			}
+			batch = append(batch, next)
+			payloads = append(payloads, next.Value)
+		}
+		cancel()
+
 		// Never fetch and commit a later offset while a database write is
 		// outstanding. A failed offset commit is safe to replay via the inbox.
 		for {
-			err = apply(ctx, db, m.Value)
+			err = apply(ctx, db, payloads...)
 			if err == nil {
 				break
 			}
@@ -153,7 +172,7 @@ func consume(ctx context.Context, db *sql.DB, r *kafka.Reader) {
 				return
 			}
 		}
-		if err := r.CommitMessages(ctx, m); err != nil && ctx.Err() == nil {
+		if err := r.CommitMessages(ctx, batch...); err != nil && ctx.Err() == nil {
 			log.Printf("events: commit offset: %v", err)
 		}
 	}

@@ -82,11 +82,15 @@ The script creates an isolated Compose project with a temporary database volume 
 - The recovery test stops Kafka, books and pays for a seat, restarts the API, and brings Kafka back. It checks that the ticket appears and compares the full seat map before and after recovery.
 - Two independent browser sessions exercise queueing, cancellation, session recovery, payment, ticket delivery, and hold expiration.
 
-The original design targets remain unverified at scale. They include 100,000 concurrent visitors, 2,000 reservation requests per second, P95 reservation latency below 100 ms excluding queue time, and recovery within 30 seconds.
+## Load test results
+
+One local API instance sustained 100,000 live polling sessions while creating 63,000 distinct reservations in 30.014 seconds. That is **2,099 successful reservations/s** with **26.46 ms P95** excluding queue time. In a separate payment race, 63,360 attempts produced exactly 96 paid orders for 96 seats. After a Kafka outage and an API crash, both final runs verified all 1,000 orders and 2,000 events within 13 seconds of starting Kafka.
+
+The throughput test used expanded inventory and a higher admission cap. The demo still starts with 96 seats and admits up to 100 active sessions. See the [load test report](benchmarks/README.md) for the workload, limitations, raw measurements and reproduction steps.
 
 ## Local development
 
-To run outside Docker, use Go 1.25.5 or later, Node.js 24, MySQL 8, Redis 7 or later, and Kafka. Create a dedicated database and make sure the Kafka broker advertises an address reachable from your machine. The default Compose project exposes only the application port on the host.
+To run outside Docker, use Go 1.25.5 or later, Node.js 24, MySQL 8.0.19 or later, Redis 7 or later, and Kafka. Create a dedicated database and make sure the Kafka broker advertises an address reachable from your machine. The default Compose project exposes only the application port on the host.
 
 ```sh
 export MYSQL_DSN='ticket:ticket@tcp(127.0.0.1:3306)/ticket'

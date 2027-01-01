@@ -119,7 +119,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request, id string) {
 	respond(w, orders, err)
 }
 
-var seatPattern = regexp.MustCompile(`^[A-H]([1-9]|1[0-2])$`)
+var seatPattern = regexp.MustCompile(`^([A-Z]{1,2}([1-9]|1[0-2])|[A-Z]{3}[1-9])$`)
 var keyPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]{0,100}$`)
 
 func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {

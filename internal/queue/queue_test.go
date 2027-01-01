@@ -244,3 +244,33 @@ func TestMassDisconnect(t *testing.T) {
 		t.Fatalf("stale admissions, got %d active leases", n)
 	}
 }
+
+func TestFullRoomDefersRefill(t *testing.T) {
+	q := room(t, 1, 1)
+	ctx := t.Context()
+	if !mustPoll(t, q, "first").Admitted {
+		t.Fatal("initial slot missing")
+	}
+	// Simulate a long interval at capacity. Polling must preserve the FIFO
+	// and the next lease must go to the oldest waiter when a slot opens.
+	if err := q.client.HSet(ctx, q.keys[bucketKey], "last", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if s := mustPoll(t, q, "second"); s.Position != 1 {
+		t.Fatal(s)
+	}
+	if s := mustPoll(t, q, "first"); !s.Admitted || s.Depth != 1 {
+		t.Fatal(s)
+	}
+	if v, err := q.client.HGet(ctx, q.keys[bucketKey], "last").Int64(); err != nil || v != 0 {
+		t.Fatalf("rewrote full bucket: %d %v", v, err)
+	}
+	if err := q.Leave(ctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if s := mustPoll(t, q, "third"); s.Position != 1 {
+		t.Fatal(s)
+	}
+	checkAllowed(t, q, "second", true)
+	checkAllowed(t, q, "third", false)
+}

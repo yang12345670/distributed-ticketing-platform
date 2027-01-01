@@ -39,6 +39,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The driver can safely encode parameters for the default utf8mb4
+	// connection without preparing and closing a statement per call.
+	cfg.InterpolateParams = true
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
 	cfg.Timeout = 3 * time.Second
@@ -50,8 +53,9 @@ func main() {
 	}
 	db := sql.OpenDB(connector)
 	defer db.Close()
-	db.SetMaxOpenConns(50)
-	db.SetMaxIdleConns(10)
+	const poolSize = 50
+	db.SetMaxOpenConns(poolSize)
+	db.SetMaxIdleConns(poolSize)
 	db.SetConnMaxLifetime(5 * time.Minute)
 	client := redis.NewClient(&redis.Options{Addr: setting("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD"), ContextTimeoutEnabled: true})
 	defer client.Close()
