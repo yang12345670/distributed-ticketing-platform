@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1366" viewBox="0 0 960 1366" role="img" aria-labelledby="title description">
+  <title id="title">Ticket reservation sequence</title>
+  <desc id="description">A buyer polls for admission, chooses a seat and submits an idempotent hold request. Redis checks the admission lease and guards the seat. MySQL commits the seat claim, order and outbox event together. After payment, Go workers publish to Kafka and store a deduplicated ticket projection. The browser polls the orders endpoint until the ticket is ready.</desc>
+  <defs>
+    <style>
+      text { font: 17px Arial, Helvetica, sans-serif; fill: #18333d; text-anchor: middle }
+      .actor { font-size: 19px; font-weight: 700; fill: white }
+      .life { stroke: #b1c4cb; stroke-width: 1.6; stroke-dasharray: 5 5 }
+      .step { font-weight: 700; font-size: 19px; fill: #0d564f; text-anchor: start }
+      .hint { font-size: 16px; fill: #345b5a; text-anchor: end }
+      .num { font-weight: 700; font-size: 16px; fill: white }
+      .note { font-size: 16px; fill: #395465; text-anchor: start }
+      .noteTitle { font-size: 17px; font-weight: 700; fill: #18333d; text-anchor: start }
+      .msg { paint-order: stroke; stroke: #fff; stroke-width: 6px; stroke-linejoin: round }
+      .request { stroke: #00796f; stroke-width: 2.3; marker-end: url(#request) }
+      .reply { stroke: #50657a; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#reply) }
+      .event { stroke: #546695; stroke-width: 2.3; marker-end: url(#event) }
+    </style>
+    <marker id="request" refX="10" refY="5" markerWidth="5" markerHeight="5" viewBox="0 0 10 10" orient="auto">
+      <path fill="#00796f" d="M0 0 10 5 0 10Z"/>
+    </marker>
+    <marker id="reply" refX="10" refY="5" markerWidth="6" markerHeight="6" viewBox="0 0 10 10" orient="auto">
+      <path fill="none" stroke="#50657a" stroke-width="1.8" d="M1 1 9 5 1 9"/>
+    </marker>
+    <marker id="event" refX="10" refY="5" markerWidth="5" markerHeight="5" viewBox="0 0 10 10" orient="auto">
+      <path fill="#546695" d="M0 0 10 5 0 10Z"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="1364" rx="16" fill="#fff" stroke="#d8e2e6"/>
+  <!-- Each lifeline represents one running component. -->
+  <rect x="16" y="18" width="132" height="44" rx="9" fill="#123d46"/>
+  <text x="82" y="47" class="actor">Browser</text>
+  <path d="M82 62V1317" class="life"/>
+  <text x="82" y="1343" style="fill:#395465;font-weight:bold">Browser</text>
+  <rect x="248" y="18" width="132" height="44" rx="9" fill="#00796f"/>
+  <text x="314" y="47" class="actor">Go server</text>
+  <path d="M314 62V1317" class="life"/>
+  <text x="314" y="1343" style="fill:#395465;font-weight:bold">Go server</text>
+  <rect x="434" y="18" width="132" height="44" rx="9" fill="#123d46"/>
+  <text x="500" y="47" class="actor">Redis</text>
+  <path d="M500 62V1317" class="life"/>
+  <text x="500" y="1343" style="fill:#395465;font-weight:bold">Redis</text>
+  <rect x="628" y="18" width="132" height="44" rx="9" fill="#123d46"/>
+  <text x="694" y="47" class="actor">MySQL</text>
+  <path d="M694 62V1317" class="life"/>
+  <text x="694" y="1343" style="fill:#395465;font-weight:bold">MySQL</text>
+  <rect x="813" y="18" width="132" height="44" rx="9" fill="#123d46"/>
+  <text x="879" y="47" class="actor">Kafka</text>
+  <path d="M879 62V1317" class="life"/>
+  <text x="879" y="1343" style="fill:#395465;font-weight:bold">Kafka</text>
+
+  <!-- 1. Enter the waiting room -->
+  <g transform="translate(16 78)">
+    <rect width="928" height="40" fill="#e4f4f1" rx="7"/>
+    <circle cx="23" cy="20" r="14" fill="#00796f"/>
+    <text class="num" x="23" y="26">1</text>
+    <text class="step" x="48" y="27">Enter the waiting room</text>
+    <text class="hint" x="912" y="26">New session · no existing hold</text>
+  </g>
+  <g transform="translate(0 152)">
+    <text class="msg" x="198" y="-7">POST /api/session</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 186)">
+    <text class="msg" x="198" y="-7">Signed session token</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+  <g transform="translate(0 219)">
+    <text class="msg" x="198" y="-7">GET /api/orders</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 219)">
+    <text class="msg" x="504" y="-7">Check for an existing hold</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 254)">
+    <text class="msg" x="198" y="-7">GET /api/queue</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 288)">
+    <text class="msg" x="407" y="-7">Join or renew</text>
+    <path d="M315 0H499" class="request"/>
+  </g>
+  <g transform="translate(0 322)">
+    <text class="msg" x="407" y="-7">20 s lease</text>
+    <path d="M499 0H315" class="reply"/>
+  </g>
+  <g transform="translate(0 356)">
+    <text class="msg" x="198" y="-7">Admitted</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+  <g transform="translate(539 263)">
+    <rect width="385" height="96" rx="9" fill="#f3f6f9" stroke="#d2dfe6"/>
+    <text x="17" y="27" class="noteTitle">While waiting</text>
+    <text x="17" y="53" class="note">Poll again after retryMs. Once admitted,</text>
+    <text x="17" y="76" class="note">renew the lease every five seconds.</text>
+  </g>
+  <g transform="translate(0 390)">
+    <text class="msg" x="198" y="-7">GET /api/event</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 390)">
+    <text class="msg" x="504" y="-7">Read seat availability</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 424)">
+    <text class="msg" x="198" y="-7">Seat map</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+
+  <!-- 2. Race for a seat -->
+  <g transform="translate(16 444)">
+    <rect width="928" height="40" fill="#e4f4f1" rx="7"/>
+    <circle cx="23" cy="20" r="14" fill="#00796f"/>
+    <text class="num" x="23" y="26">2</text>
+    <text class="step" x="48" y="27">Race for a seat</text>
+    <text class="hint" x="912" y="26">Send the seat ID and reuse the Idempotency-Key on retry</text>
+  </g>
+  <g transform="translate(0 518)">
+    <text class="msg" x="198" y="-7">POST /api/orders</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 552)">
+    <text class="msg" x="407" y="-7">Check admission</text>
+    <path d="M315 0H499" class="request"/>
+  </g>
+  <g transform="translate(0 586)">
+    <text class="msg" x="407" y="-7">Lock seat for 5 s</text>
+    <path d="M315 0H499" class="request"/>
+  </g>
+  <g transform="translate(539 497)">
+    <rect width="385" height="96" rx="9" fill="#fff6ec" stroke="#ebd6bc"/>
+    <text x="17" y="27" class="noteTitle">Rejected attempts</text>
+    <text x="17" y="53" class="note">403 if the admission lease is missing or stale.</text>
+    <text x="17" y="76" class="note">409 if another buyer wins the seat.</text>
+  </g>
+  <g transform="translate(0 624)">
+    <text class="msg" x="504" y="-7">Insert hold, claim free seat and append event</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 658)">
+    <text class="msg" x="504" y="-7">Commit all three changes together</text>
+    <path d="M693 0H315" class="reply"/>
+  </g>
+  <g transform="translate(0 692)">
+    <text class="msg" x="407" y="-7">Release seat lock</text>
+    <path d="M315 0H499" class="request"/>
+  </g>
+  <g transform="translate(0 726)">
+    <text class="msg" x="198" y="-7">200 · held</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+
+  <!-- 3. Complete simulated payment -->
+  <g transform="translate(16 747)">
+    <rect width="928" height="40" fill="#e4f4f1" rx="7"/>
+    <circle cx="23" cy="20" r="14" fill="#00796f"/>
+    <text class="num" x="23" y="26">3</text>
+    <text class="step" x="48" y="27">Complete simulated payment</text>
+    <text class="hint" x="912" y="26">Default hold time · 5 minutes</text>
+  </g>
+  <g transform="translate(0 821)">
+    <text class="msg" x="198" y="-7">POST /api/orders/{id}/pay</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 855)">
+    <text class="msg" x="504" y="-7">Lock the order and check its deadline</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 889)">
+    <text class="msg" x="504" y="-7">Commit payment and outbox event together</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 923)">
+    <text class="msg" x="407" y="-7">Release admission</text>
+    <path d="M315 0H499" class="request"/>
+  </g>
+  <g transform="translate(0 957)">
+    <text class="msg" x="198" y="-7">200 · paid</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+  <g transform="translate(539 904)">
+    <rect width="385" height="96" rx="9" fill="#f3f6f9" stroke="#d2dfe6"/>
+    <text x="17" y="27" class="noteTitle">Cancellation or expiry</text>
+    <text x="17" y="53" class="note">Release the seat and append an event</text>
+    <text x="17" y="76" class="note">in the same MySQL transaction.</text>
+  </g>
+
+  <!-- 4. Issue the ticket -->
+  <g transform="translate(16 1011)">
+    <rect width="928" height="40" fill="#e4f4f1" rx="7"/>
+    <circle cx="23" cy="20" r="14" fill="#00796f"/>
+    <text class="num" x="23" y="26">4</text>
+    <text class="step" x="48" y="27">Issue the ticket</text>
+    <text class="hint" x="912" y="26">The browser polls GET /api/orders every 2.5 seconds</text>
+  </g>
+  <g transform="translate(0 1085)">
+    <text class="msg" x="504" y="-7">Relay claims pending outbox events</text>
+    <path d="M315 0H693" class="event"/>
+  </g>
+  <g transform="translate(0 1119)">
+    <text class="msg" x="596.5" y="-7">Publish order snapshots keyed by order ID</text>
+    <path d="M315 0H878" class="event"/>
+  </g>
+  <g transform="translate(0 1153)">
+    <text class="msg" x="596.5" y="-7">Deliver the paid order to the consumer</text>
+    <path d="M878 0H315" class="event"/>
+  </g>
+  <g transform="translate(0 1187)">
+    <text class="msg" x="504" y="-7">Commit inbox entry and ticket projection</text>
+    <path d="M315 0H693" class="event"/>
+  </g>
+  <g transform="translate(0 1221)">
+    <text class="msg" x="596.5" y="-7">Commit the consumer offset</text>
+    <path d="M315 0H878" class="event"/>
+  </g>
+  <g transform="translate(0 1255)">
+    <text class="msg" x="198" y="-7">GET /api/orders</text>
+    <path d="M83 0H313" class="request"/>
+  </g>
+  <g transform="translate(0 1289)">
+    <text class="msg" x="504" y="-7">Match the paid order to its projection</text>
+    <path d="M315 0H693" class="request"/>
+  </g>
+  <g transform="translate(0 1316)">
+    <text class="msg" x="198" y="-7">ticketReady = true</text>
+    <path d="M313 0H83" class="reply"/>
+  </g>
+</svg>

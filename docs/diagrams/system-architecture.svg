@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="608" viewBox="0 0 960 608" role="img" aria-labelledby="title description">
+  <title id="title">Soundstage system architecture</title>
+  <desc id="description">The browser connects to one Go application. Its HTTP API and booking service use Redis for admission and short seat locks. MySQL stores seat ownership, orders and outbox events in one transaction. Go workers relay the events to Kafka and consume them back into the MySQL inbox and ticket projection.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; fill: #395465 }
+      .title { font-size: 22px; font-weight: 700; fill: #142c33 }
+      .heading { font-size: 19px; font-weight: 700; fill: #142c33 }
+      .label { font-size: 15px; font-weight: 700; text-anchor: middle; fill: #006d65 }
+      .event { fill: #4d5e8a }
+      .panel { fill: #fff; stroke: #c9d8df; stroke-width: 1.5 }
+      .icon { fill: none; stroke: #00796f; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round }
+      .edge { fill: none; stroke: #00796f; stroke-width: 2.5; marker-end: url(#teal) }
+      .both { marker-start: url(#back) }
+      .stream { fill: none; stroke: #5a6b92; stroke-width: 2.5; stroke-dasharray: 7 4; marker-end: url(#blue) }
+    </style>
+    <marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerWidth="4.5" markerHeight="4.5">
+      <path fill="#00796f" d="M0 0 10 5 0 10Z"/>
+    </marker>
+    <marker id="back" viewBox="0 0 10 10" refX="1" refY="5" orient="auto" markerWidth="4.5" markerHeight="4.5">
+      <path fill="#00796f" d="M10 0 0 5 10 10Z"/>
+    </marker>
+    <marker id="blue" viewBox="0 0 10 10" refX="9" refY="5" orient="auto" markerWidth="4.5" markerHeight="4.5">
+      <path fill="#5a6b92" d="M0 0 10 5 0 10Z"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="606" rx="16" fill="#f7fafb" stroke="#d8e2e6"/>
+
+  <!-- The HTTP handlers and background jobs share one executable. -->
+  <rect x="315" y="22" width="330" height="564" rx="16" fill="#e4f4f1" stroke="#a9d6cf"/>
+  <path d="M315 38Q315 22 331 22H629Q645 22 645 38V77H315Z" fill="#123d46"/>
+  <g class="icon" transform="translate(338 36)" style="stroke:#a1eee2">
+    <path d="M8 5 0 13 8 21M22 5 30 13 22 21M18 1 12 25"/>
+  </g>
+  <text x="382" y="57" class="title" style="fill:#fff">Go application</text>
+  <text x="623" y="56" text-anchor="end" style="fill:#b8efe6">:8080</text>
+  <rect x="333" y="94" width="294" height="101" rx="10" class="panel"/>
+  <text x="351" y="123" class="heading">HTTP API</text>
+  <text x="351" y="150">Serves the React app</text>
+  <text x="351" y="175">Signs sessions, checks access</text>
+  <path d="M480 197V225" class="edge both"/>
+  <rect x="333" y="227" width="294" height="111" rx="10" class="panel"/>
+  <text x="351" y="257" class="heading">Booking service</text>
+  <text x="351" y="285">Holds, payments, cancellations</text>
+  <text x="351" y="312">Scans for expiry every second</text>
+  <text x="334" y="372" font-weight="700" style="fill:#325a61;font-size:14px;letter-spacing:1.6px">EVENT WORKERS</text>
+  <path d="M500 367H627" stroke="#9acbc5"/>
+  <rect x="333" y="389" width="294" height="78" rx="10" class="panel"/>
+  <text x="351" y="418" class="heading">Outbox relay</text>
+  <text x="351" y="445">Batches up to 256 events</text>
+  <rect x="333" y="485" width="294" height="81" rx="10" class="panel"/>
+  <text x="351" y="515" class="heading">Ticket consumer</text>
+  <text x="351" y="542">Deduplicates order versions</text>
+
+  <!-- The client has just one public endpoint. -->
+  <rect x="22" y="68" width="216" height="198" rx="13" class="panel"/>
+  <g class="icon" transform="translate(41 92)">
+    <rect width="30" height="24" rx="3"/><path d="M0 8H30M6 4H7M11 4H12"/>
+  </g>
+  <text x="84" y="112" class="title">Browser</text>
+  <text x="41" y="148" class="heading">React + TypeScript</text>
+  <text x="41" y="181">Signed session</text>
+  <text x="41" y="208">Seat selection</text>
+  <text x="41" y="235">Checkout and tickets</text>
+
+  <!-- Redis coordinates admission and per-seat contention. -->
+  <rect x="722" y="68" width="216" height="198" rx="13" class="panel"/>
+  <g class="icon" transform="translate(741 91)">
+    <path d="M0 7 16 0 32 7 16 14ZM0 14 16 21 32 14M0 21 16 28 32 21"/>
+  </g>
+  <text x="786" y="112" class="title">Redis</text>
+  <text x="741" y="148" class="heading">FIFO waiting room</text>
+  <text x="741" y="181">Adaptive rate limit</text>
+  <text x="741" y="208">20 s admission lease</text>
+  <text x="741" y="235">5 s seat lock</text>
+
+  <!-- The outbox, inbox and projections live in the same database as orders. -->
+  <rect x="722" y="287" width="216" height="279" rx="13" class="panel"/>
+  <g class="icon" transform="translate(742 305)">
+    <ellipse cx="15" cy="5" rx="15" ry="5"/>
+    <path d="M0 5V24C0 31 30 31 30 24V5M0 14C0 21 30 21 30 14"/>
+  </g>
+  <text x="786" y="327" class="title">MySQL</text>
+  <text x="741" y="363">Seats and orders</text>
+  <path d="M741 381H919M741 465H919" stroke="#dae4e9"/>
+  <text x="741" y="415" class="heading">Outbox</text>
+  <text x="741" y="441">Order snapshots</text>
+  <text x="741" y="508" class="heading">Inbox</text>
+  <text x="741" y="536">Ticket projection</text>
+
+  <!-- Kafka transports order events, never seat requests. -->
+  <rect x="22" y="367" width="216" height="199" rx="13" class="panel"/>
+  <g class="icon" transform="translate(42 390)" style="stroke:#5a6b92">
+    <circle cx="7" cy="16" r="6"/><circle cx="23" cy="4" r="4"/><circle cx="23" cy="28" r="4"/>
+    <path d="M12 12 20 7M12 20 20 25"/>
+  </g>
+  <text x="82" y="414" class="title">Apache Kafka</text>
+  <text x="41" y="453" class="heading">Order events</text>
+  <text x="41" y="482">ticketing.orders.v1</text>
+  <text x="41" y="511">3 partitions</text>
+  <text x="41" y="540">Keyed by order ID</text>
+
+  <!-- Solid lines trace requests. Dashed lines trace order snapshots. -->
+  <g>
+    <path d="M240 143H331" class="edge both"/>
+    <text x="285" y="132" class="label">HTTP</text>
+    <path d="M629 143H720" class="edge both"/>
+    <text x="674" y="132" class="label">Queue</text>
+    <path d="M629 249H720" class="edge both"/>
+    <text x="674" y="238" class="label">Lock</text>
+    <path d="M629 318H720" class="edge both"/>
+    <text x="674" y="307" class="label">SQL</text>
+    <path d="M720 429H629" class="stream"/>
+    <text x="674" y="418" class="label event">Events</text>
+    <path d="M331 429H240" class="stream"/>
+    <text x="285" y="418" class="label event">Publish</text>
+    <path d="M240 525H331" class="stream"/>
+    <text x="285" y="514" class="label event">Consume</text>
+    <path d="M629 525H720" class="stream"/>
+    <text x="674" y="514" class="label event">Apply</text>
+  </g>
+  <g>
+    <path d="M34 301H77" class="edge"/>
+    <text x="90" y="307">Request path</text>
+    <path d="M34 333H77" class="stream"/>
+    <text x="90" y="339">Event delivery</text>
+  </g>
+</svg>

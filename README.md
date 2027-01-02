@@ -4,7 +4,7 @@ Soundstage is a concert booking demo built with Go, React, and TypeScript. The d
 
 **Payments are simulated.** Soundstage never collects card details or charges money.
 
-See [load test results](#load-test-results) and the [before-and-after comparison](#before-and-after-optimization).
+[System architecture](#system-architecture) · [Ticket reservation sequence](#ticket-reservation-sequence) · [Load test results](#load-test-results) · [Before and after optimization](#before-and-after-optimization)
 
 ## Quick start
 
@@ -23,6 +23,22 @@ Open [Soundstage](http://127.0.0.1:8080). On the first run, Docker pulls the ima
 To see the waiting room, run `QUEUE_MAX_ACTIVE=1 HOLD_SECONDS=20 docker compose up -d`. Open the app in a regular window and then in a private window. The first session can select a seat while the second sees its queue position. Once the first session pays or its admission lease expires, the next person enters automatically.
 
 Use `docker compose logs -f app` to follow server logs and `docker compose down` to stop the demo. MySQL stores orders in a named volume that survives a normal shutdown.
+
+## System architecture
+
+[Docker Compose](compose.yaml) runs four services. The browser connects only to the [Go application](cmd/server/main.go), which serves the React frontend and HTTP API. The same process runs the hold expiration worker, outbox relay and Kafka consumer.
+
+[![System architecture. The React client calls Go, which uses Redis for admission and MySQL for seat ownership. Go workers publish MySQL outbox events to Kafka and write ticket projections back to MySQL.](docs/diagrams/system-architecture.svg)](docs/diagrams/system-architecture.svg)
+
+The solid arrows trace booking requests. Redis controls admission and limits contention for a seat. **MySQL decides who owns the seat** and commits each order change with its outbox event. The dashed arrows trace asynchronous delivery through Kafka. If Kafka is down, the paid seat stays sold while the event waits in MySQL.
+
+## Ticket reservation sequence
+
+This example follows a new buyer from the waiting room to a ready ticket. The [browser](web/src/useTicketing.ts) checks for an existing hold before joining the queue. A buyer returning to an open checkout can pay or cancel without waiting again.
+
+[![Ticket reservation sequence. The buyer joins the queue, claims a seat, pays and polls for the ticket. Missing admission returns 403. A competing seat claim can return 409. Cancellation or expiry releases the seat.](docs/diagrams/ticket-reservation.svg)](docs/diagrams/ticket-reservation.svg)
+
+**Payment and ticket delivery finish at different times.** The API can return `paid` as soon as MySQL commits the payment. The browser polls `GET /api/orders` until the consumer has recorded a matching paid order and the API returns `ticketReady: true`.
 
 ## How booking works
 
