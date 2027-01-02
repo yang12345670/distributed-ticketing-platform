@@ -31,7 +31,7 @@ function replicas() {
   }))
 }
 
-let base, gateway
+let base, gateway, packagedImage
 async function api(path, { token, method = 'GET', data, key, expected = [200] } = {}) {
   const headers = { 'X-Request-ID': 'trace', 'Content-Type': 'application/json' }
   if (token) headers.Authorization = 'Bearer ' + token
@@ -181,7 +181,9 @@ try {
     const images = new Set([...restored.values()].map(c =>
       docker('inspect', '--format', '{{.Image}}', c.id)))
     assert.equal(images.size, 1)
-    docker('tag', [...images][0], 'soundstage:' + env.PACKAGE_SHA)
+    const [image] = images
+    docker('tag', image, 'soundstage:' + env.PACKAGE_SHA)
+    packagedImage = image
   }
   console.log(JSON.stringify({
     replicas: nodes.size, contenders: attempts.length, conflicts: attempts.length - 1,
@@ -193,5 +195,10 @@ try {
   run('logs', '--tail', '30', 'gateway', 'app')
   throw error
 } finally {
-  run('down', '-v', '--remove-orphans', '--rmi', 'local')
+  // Compose can remove every tag on a project image, including the SHA tag.
+  // A packaging runner keeps its images until the following docker save step.
+  run('down', '-v', '--remove-orphans', ...(packagedImage ? [] : ['--rmi', 'local']))
+}
+if (packagedImage) {
+  assert.equal(docker('image', 'inspect', '--format', '{{.Id}}', 'soundstage:' + env.PACKAGE_SHA), packagedImage)
 }

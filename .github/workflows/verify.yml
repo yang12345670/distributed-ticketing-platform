@@ -82,7 +82,7 @@ jobs:
           package-manager-cache: false
       - name: Exercise three replicas, shared limits and failover
         env:
-          PACKAGE_SHA: ${{ github.sha }}
+          PACKAGE_SHA: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.sha || '' }}
           VERIFY_LIMITS: '1'
         run: node scripts/verify-cluster.mjs
       - name: Package the tested image
