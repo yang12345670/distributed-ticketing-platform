@@ -34,6 +34,19 @@ func positive(name string, fallback int) int {
 	}
 	return value
 }
+
+// During a sale, keep the next expiry sweep close enough to avoid building
+// a large wave of overdue holds. Idle and failed sweeps poll less often.
+func expiryDelay(released int, err error) time.Duration {
+	if err != nil {
+		return time.Second
+	}
+	if released > 0 {
+		return 15 * time.Millisecond
+	}
+	return 100 * time.Millisecond
+}
+
 func main() {
 	cfg, err := mysql.ParseDSN(setting("MYSQL_DSN", "ticket:ticket@tcp(127.0.0.1:3306)/ticket"))
 	if err != nil {
@@ -116,15 +129,14 @@ func main() {
 	workers.Go(func() { events.Run(ctx, db, setting("KAFKA_ADDR", "127.0.0.1:9092")) })
 	workers.Go(func() {
 		for ctx.Err() == nil {
-			delay := 100 * time.Millisecond
-			if err := store.Expire(ctx); err != nil && ctx.Err() == nil {
+			released, err := store.Expire(ctx)
+			if err != nil && ctx.Err() == nil {
 				slog.Error("expire holds", "error", err)
-				delay = time.Second
 			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(delay):
+			case <-time.After(expiryDelay(released, err)):
 			}
 		}
 	})

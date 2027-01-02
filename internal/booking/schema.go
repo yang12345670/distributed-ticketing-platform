@@ -23,7 +23,7 @@ var schema = []string{
     version INT NOT NULL,
     expires_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL,
-    held_by CHAR(64) GENERATED ALWAYS AS (IF(status='held',owner,NULL)) STORED,
+    held_by CHAR(64) GENERATED ALWAYS AS (IF(status='held',owner,NULL)) VIRTUAL,
     UNIQUE(held_by), UNIQUE(owner,request_id),
     INDEX(status,expires_at)
  ) ENGINE=InnoDB`,

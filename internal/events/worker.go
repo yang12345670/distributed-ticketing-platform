@@ -56,7 +56,10 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 	}
 	writer := &kafka.Writer{
 		Addr: kafka.TCP(brokers...), Topic: topic, Balancer: &kafka.Hash{},
-		RequiredAcks: kafka.RequireAll, BatchSize: batchLimit, BatchTimeout: 5 * time.Millisecond,
+		// Compress the repeated snapshot fields per partition, keeping the
+		// outbox bytes and the consumer's exact payload check unchanged.
+		Compression: kafka.Lz4, RequiredAcks: kafka.RequireAll,
+		BatchSize: batchLimit, BatchTimeout: 5 * time.Millisecond,
 		MaxAttempts: 2, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
 	}
 	defer writer.Close()

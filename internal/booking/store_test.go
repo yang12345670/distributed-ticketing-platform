@@ -171,7 +171,8 @@ func TestExpirationAfterRestart(t *testing.T) {
 				t.Fatalf("late payment: %v", err)
 			}
 		}
-		must(t, restarted.Expire(ctx))
+		_, sweepErr := restarted.Expire(ctx)
+		must(t, sweepErr)
 		if count(t, s, "orders WHERE id=? AND status='expired'", o.ID) != 1 {
 			t.Fatal("hold did not expire")
 		}

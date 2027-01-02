@@ -13,11 +13,14 @@ const expiryBatchSize = 128
 
 // Expire drains a backlog without waiting for another timer tick between full
 // batches. Each transaction releases its locks before the next batch starts.
-func (s *Store) Expire(ctx context.Context) error {
+// The count includes only committed releases, even if a later batch fails.
+func (s *Store) Expire(ctx context.Context) (int, error) {
+	total := 0
 	for {
 		n, err := s.ExpireBatch(ctx)
+		total += n
 		if err != nil || n < expiryBatchSize {
-			return err
+			return total, err
 		}
 	}
 }

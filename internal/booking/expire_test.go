@@ -59,7 +59,7 @@ func TestConcurrentExpiryAndLatePayment(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			<-start
-			if err := s.Expire(t.Context()); err != nil {
+			if _, err := s.Expire(t.Context()); err != nil {
 				t.Error(err)
 			}
 		})
@@ -157,7 +157,16 @@ func TestExpiryDrainsFullBatches(t *testing.T) {
 	if n != expiryBatchSize {
 		t.Fatalf("expired %d holds in one batch, want %d", n, expiryBatchSize)
 	}
-	must(t, s.Expire(ctx))
+	n, err = s.Expire(ctx)
+	must(t, err)
+	if n != total-expiryBatchSize {
+		t.Fatalf("drained %d holds, want %d", n, total-expiryBatchSize)
+	}
+	n, err = s.Expire(ctx)
+	must(t, err)
+	if n != 0 {
+		t.Fatalf("idle sweep returned %d holds", n)
+	}
 	if count(t, s, "orders WHERE owner LIKE ? AND status='expired' AND version=2", pattern) != total ||
 		count(t, s, "outbox WHERE order_id IN (SELECT id FROM orders WHERE owner LIKE ?)", pattern) != 2*total ||
 		count(t, s, "seats WHERE order_id IN (SELECT id FROM orders WHERE owner LIKE ?)", pattern) != 0 {
