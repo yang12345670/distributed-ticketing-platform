@@ -1,5 +1,7 @@
 # Waiting room load test
 
+The measurements below predate adaptive polling in large rooms. See the [three-replica benchmark](../../benchmarks/scale/README.md) for the current mixed workload.
+
 This client models independent users of the production waiting room over HTTP. Each user receives a different signed bearer token from `POST /api/session`, joins through `GET /api/queue`, and renews after the delay specified by the server's `retryMs`. The 20-second ramp starts after token creation. Users who have already joined continue polling throughout the ramp. The 60-second measurement window starts after the last initial request completes.
 
 ## Reproduce

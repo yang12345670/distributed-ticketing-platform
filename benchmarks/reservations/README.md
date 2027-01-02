@@ -1,5 +1,7 @@
 # Reservation load protocol
 
+This page records the earlier single-instance workloads. See the [three-replica test](../scale/README.md) for 200,000 sessions and the `-min-rps 5000` throughput gate.
+
 The driver sends HTTP requests to one local API replica, using a fresh signed browser session and idempotency key per attempt. Every buyer must receive real queue admission. It never writes orders, marks seats held, sends Kafka messages or edits Redis directly. It adds synthetic seats before the timed interval in fresh mode only. The app still seeds the same 96-seat concert by default.
 
 ## Reproduce

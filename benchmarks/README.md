@@ -1,5 +1,9 @@
 # Soundstage load test report
 
+For the current three-replica results, see [200,000 sessions, 5,000 TPS and hold expiration](scale/README.md). The single-instance measurements below describe the earlier 100,000-session milestone at `20a1a4a`.
+
+## Earlier single-instance results
+
 **All measured targets passed on one Apple M4 host.** The combined test kept 100,000 sessions live while 63,000 buyers reserved different seats through the HTTP API. Each successful response matched a committed MySQL order and its seat. The slowest one-second interval still completed 2,055 reservations.
 
 | Target | Observed | Evidence |
@@ -19,7 +23,7 @@ The driver scheduled 2,100 new reservations per second independently of prior re
 
 The demo has 96 seats. For the throughput test the driver inserted 63,000 additional seat rows in a disposable database and raised the active cap to 65,000 with a base rate of 6,000 admissions/s. The separate minute-long waiting-room test used the demo cap of 100 and base rate of 20/s. That run served 24,986 polls/s at 3.546 ms P95.
 
-A [60-second repeat without the background polling population](reservations/sustained.json) created 126,000 distinct orders. Every second completed at least 2,097 holds. P95 was 1.584 ms, P99 was 4.315 ms, and all 126,000 event receipts were present at audit. This run and the payment race used the final implementation.
+A [60-second repeat without the background polling population](reservations/sustained.json) created 126,000 distinct orders. Every second completed at least 2,097 holds. P95 was 1.584 ms, P99 was 4.315 ms, and all 126,000 event receipts were present at audit. This run and the payment race used the same single-instance build.
 
 ## What changed during testing
 

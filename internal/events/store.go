@@ -30,6 +30,7 @@ var Schema = []string{
 		order_id VARBINARY(128) NOT NULL,
 		version INT NOT NULL,
 		payload BLOB NOT NULL,
+		enqueued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 		next_attempt DATETIME(6) NULL,
 		published_at DATETIME(6) NULL,
 		UNIQUE KEY event_key (order_id, version),
@@ -56,15 +57,27 @@ var Schema = []string{
 
 // Append must run inside the same transaction as the order and seat changes.
 func Append(ctx context.Context, tx *sql.Tx, e Event) error {
-	if !e.valid() {
-		return errors.New("invalid order snapshot")
+	return AppendBatch(ctx, tx, []Event{e})
+}
+
+// AppendBatch writes the snapshots in one statement in the caller's transaction.
+func AppendBatch(ctx context.Context, tx *sql.Tx, batch []Event) error {
+	if len(batch) == 0 {
+		return nil
 	}
-	value, err := json.Marshal(e)
-	if err != nil {
-		return err
+	args := make([]any, 0, 3*len(batch))
+	for _, e := range batch {
+		if !e.valid() {
+			return errors.New("invalid order snapshot")
+		}
+		value, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		args = append(args, e.OrderID, e.Version, value)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO outbox (order_id,version,payload,next_attempt)
-		VALUES (?,?,?,UTC_TIMESTAMP(6))`, e.OrderID, e.Version, value)
+	_, err := tx.ExecContext(ctx, `INSERT INTO outbox (order_id,version,payload,next_attempt) VALUES `+
+		repeated("(?,?,?,UTC_TIMESTAMP(6))", len(batch)), args...)
 	return err
 }
 

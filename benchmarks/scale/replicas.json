@@ -1,0 +1,54 @@
+[
+  {
+    "startUTC": "2027-01-02T04:44:07.145702Z",
+    "servers": [
+      {
+        "port": 18191,
+        "holds": 51979,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      },
+      {
+        "port": 18192,
+        "holds": 51995,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      },
+      {
+        "port": 18193,
+        "holds": 52026,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      }
+    ]
+  },
+  {
+    "startUTC": "2027-01-02T04:45:17.32841Z",
+    "servers": [
+      {
+        "port": 18191,
+        "holds": 51846,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      },
+      {
+        "port": 18192,
+        "holds": 52255,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      },
+      {
+        "port": 18193,
+        "holds": 51899,
+        "poolLimit": 12,
+        "poolWaitCount": 0,
+        "poolWaitSeconds": 0.0
+      }
+    ]
+  }
+]

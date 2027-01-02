@@ -13,7 +13,7 @@ import (
 // InnoDB rolls back the entire victim transaction on 1213. Only retry that
 // explicit outcome. A network error during COMMIT has an unknown outcome and
 // must be reconciled by the caller with the original idempotency key.
-func retryDeadlock(ctx context.Context, fn func() (Order, error)) (Order, error) {
+func retryDeadlock[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	for attempt := 0; ; attempt++ {
 		o, err := fn()
 		var dbErr *mysql.MySQLError
@@ -24,7 +24,8 @@ func retryDeadlock(ctx context.Context, fn func() (Order, error)) (Order, error)
 		delay := time.Millisecond << attempt
 		select {
 		case <-ctx.Done():
-			return Order{}, ctx.Err()
+			var zero T
+			return zero, ctx.Err()
 		case <-time.After(delay + rand.N(delay)):
 		}
 	}

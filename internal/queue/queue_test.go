@@ -40,7 +40,7 @@ func mustPoll(t *testing.T, q *Queue, token string) Status {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.RetryMs <= 0 || s.RetryMs > 5000 || s.Admitted != (s.Position == 0) || s.Position > s.Depth {
+	if s.RetryMs <= 0 || s.RetryMs > 12000 || s.Admitted != (s.Position == 0) || s.Position > s.Depth {
 		t.Fatalf("invalid status: %+v", s)
 	}
 	return s
@@ -273,4 +273,53 @@ func TestFullRoomDefersRefill(t *testing.T) {
 	}
 	checkAllowed(t, q, "second", true)
 	checkAllowed(t, q, "third", false)
+}
+
+func TestAdaptivePollAndPopulation(t *testing.T) {
+	const size = 1100
+	q := room(t, size, 1000)
+	ctx := t.Context()
+	if s := mustPoll(t, q, "first"); s.RetryMs != 5000 {
+		t.Fatal(s)
+	}
+	now, err := q.client.Time(ctx).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	future := float64(now.Add(20 * time.Second).UnixMilli())
+	var active, waiting, beats []redis.Z
+	for i := 1; i < size; i++ {
+		active = append(active, redis.Z{Member: fmt.Sprint("a", i), Score: future})
+	}
+	for i := 1; i <= 11000; i++ {
+		member := fmt.Sprint("w", i)
+		waiting = append(waiting, redis.Z{Member: member, Score: float64(i)})
+		beats = append(beats, redis.Z{Member: member, Score: future})
+	}
+	pipe := q.client.Pipeline()
+	pipe.ZAdd(ctx, q.keys[activeKey], active...)
+	pipe.ZAdd(ctx, q.keys[waitingKey], waiting...)
+	pipe.ZAdd(ctx, q.keys[heartbeatKey], beats...)
+	pipe.HSet(ctx, q.keys[bucketKey], "sequence", 11001)
+	if _, err := pipe.Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := mustPoll(t, q, "first"); !s.Admitted || s.RetryMs <= 5000 {
+		t.Fatal(s)
+	}
+	if s := mustPoll(t, q, "w1"); s.Position != 1 || s.RetryMs > 4000 {
+		t.Fatal(s)
+	}
+	if s := mustPoll(t, q, "last"); s.Position != 11001 || s.RetryMs != 12000 {
+		t.Fatal(s)
+	}
+	for _, key := range []int{heartbeatKey, activeKey} {
+		if err := q.client.ZAdd(ctx, q.keys[key], redis.Z{Member: "stale", Score: 0}).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait, live, err := q.Population(ctx)
+	if err != nil || wait != 11001 || live != size {
+		t.Fatalf("population = %d waiting, %d active, %v", wait, live, err)
+	}
 }

@@ -4,7 +4,7 @@ Soundstage is a concert booking demo built with Go, React, and TypeScript. The d
 
 **Payments are simulated.** Soundstage never collects card details or charges money.
 
-[System architecture](#system-architecture) · [Ticket reservation sequence](#ticket-reservation-sequence) · [Load test results](#load-test-results) · [Before and after optimization](#before-and-after-optimization)
+[System architecture](#system-architecture) · [Ticket reservation sequence](#ticket-reservation-sequence) · [Cluster and monitoring](#cluster-and-monitoring) · [Load test results](#load-test-results) · [Before and after optimization](#before-and-after-optimization)
 
 ## Quick start
 
@@ -24,13 +24,26 @@ To see the waiting room, run `QUEUE_MAX_ACTIVE=1 HOLD_SECONDS=20 docker compose 
 
 Use `docker compose logs -f app` to follow server logs and `docker compose down` to stop the demo. MySQL stores orders in a named volume that survives a normal shutdown.
 
+## Cluster and monitoring
+
+For a separate local deployment with three Go replicas, Nginx, Prometheus and Grafana, use Docker Compose v2.24.4 or later.
+
+```sh
+export APP_PORT=18080
+docker compose -p soundstage-cluster -f compose.yaml -f compose.cluster.yaml -f compose.monitoring.yaml up -d --build --wait
+```
+
+Open the [cluster](http://127.0.0.1:18080) and [Grafana dashboard](http://127.0.0.1:3000/d/soundstage/soundstage). Reserve a seat to see the request rate and latency change. The dashboard also tracks active leases, waiting users, overdue holds, event backlog and database connections. [Prometheus](http://127.0.0.1:9090/targets) scrapes each replica every five seconds. The gateway blocks `/metrics`. See the [dashboard preview](monitoring/README.md#dashboard-preview) for an example.
+
+All published ports bind to loopback. The cluster uses its own inventory. See [routing and failover](deploy/README.md) and the [monitoring guide](monitoring/README.md) for configuration and validation. Stop this deployment with the same Compose command, replacing `up -d --build --wait` with `down`.
+
 ## System architecture
 
-[Docker Compose](compose.yaml) runs four services. The browser connects only to the [Go application](cmd/server/main.go), which serves the React frontend and HTTP API. The same process runs the hold expiration worker, outbox relay and Kafka consumer.
+The [default demo](compose.yaml) runs a single [Go server](cmd/server/main.go), Redis, MySQL and Kafka. In the [cluster](compose.cluster.yaml), Nginx distributes traffic across three interchangeable Go processes. Each serves the React frontend and API and runs expiration, outbox and Kafka workers. All replicas share the signing key and booking state.
 
-[![System architecture. The React client calls Go, which uses Redis for admission and MySQL for seat ownership. Go workers publish MySQL outbox events to Kafka and write ticket projections back to MySQL.](docs/diagrams/system-architecture.svg)](docs/diagrams/system-architecture.svg)
+[![Nginx routes requests to three Go replicas. Redis manages admission, MySQL owns inventory and Kafka carries order events. Prometheus scrapes the replicas and Grafana displays their metrics.](docs/diagrams/system-architecture.svg)](docs/diagrams/system-architecture.svg)
 
-The solid arrows trace booking requests. Redis controls admission and limits contention for a seat. **MySQL decides who owns the seat** and commits each order change with its outbox event. The dashed arrows trace asynchronous delivery through Kafka. If Kafka is down, the paid seat stays sold while the event waits in MySQL.
+The solid arrows trace booking requests. Redis controls admission and limits contention for a seat. **MySQL decides who owns the seat** and commits each order change with its outbox event. The blue dashed arrows trace delivery through Kafka. The dotted lines show optional monitoring. If Kafka is down, the paid seat stays sold while the event waits in MySQL.
 
 ## Ticket reservation sequence
 
@@ -46,7 +59,7 @@ This example follows a new buyer from the waiting room to a ready ticket. The [b
 
 All API instances use the same [Redis Lua script](internal/queue/poll.lua). A sorted set keeps visitors in arrival order. A token bucket controls how quickly they enter, with a separate cap on active sessions. The refill rate drops as queue depth or the exponentially weighted moving average of reservation latency rises.
 
-Visitors lose their place after 45 seconds without a heartbeat. While choosing a seat, the browser renews a 20-second admission lease every five seconds. You can still pay for or cancel a held seat after leaving the waiting room.
+Visitors lose their place after 45 seconds without a heartbeat. The browser follows `retryMs`. It renews a 20-second admission lease every five seconds in small rooms and up to every 12 seconds at high occupancy. In a full room, visitors far back in the queue also poll less often. The front of the queue keeps a one-to-four-second interval. You can still pay for or cancel a held seat after leaving the waiting room.
 
 ### Seat ownership
 
@@ -56,11 +69,11 @@ Redis briefly locks each seat during a reservation attempt. Only the request wit
 UPDATE seats SET order_id = ? WHERE id = ? AND order_id IS NULL;
 ```
 
-Exactly one row must change for the reservation to succeed. Even if the Redis lock expires early, a second order cannot claim the same seat. If Redis goes offline, new admissions and holds stop. Existing holds can still be paid for or cancelled.
+The single-request path requires exactly one changed row. In the cluster, a replica groups up to 32 claims over six milliseconds and runs a conditional join update. Every order must acquire its own seat. A collision rolls back the batch before each request retries separately. Even if the Redis lock expires early, a second order cannot claim the same seat. If Redis goes offline, new admissions and holds stop. Existing holds can still be paid for or cancelled.
 
 ### Order lifecycle and ticket recovery
 
-A `held` order can become `paid`, `cancelled`, or `expired`. Payment, cancellation, and expiration all lock the same order row before checking the database clock. Cancellation and expiration release the seat only if the order still owns it. The expiration worker scans once per second and resumes after a restart. Retrying payment leaves a single payment event.
+A `held` order can become `paid`, `cancelled`, or `expired`. Payment, cancellation, and expiration all lock the same order row before checking the database clock. Cancellation and expiration release the seat only if the order still owns it. Each [expiration worker](internal/booking/expire.go) locks up to 128 due orders with `FOR UPDATE SKIP LOCKED`. It releases seats, updates orders and appends events in one transaction. It drains full batches immediately and waits 100 ms after a short or empty batch. Retrying payment leaves a single payment event.
 
 MySQL commits the order, inventory changes, and outbox event together. The relay publishes events to Kafka. The consumer verifies each event, deduplicates it by order ID and version, and updates the ticket record before committing the Kafka offset. Older events cannot undo a newer state. During an outage, paid seats stay sold and ticket issuance resumes when Kafka recovers. See [Event delivery and recovery](internal/events/README.md) for diagnostics and recovery steps.
 
@@ -89,18 +102,52 @@ With Node.js 24, Docker, and Compose v2 available, run the following commands fr
 npm --prefix web ci
 (cd web && npx playwright install chromium)
 node scripts/verify.mjs
+node scripts/verify-cluster.mjs
+node monitoring/verify.mjs --offline
 ```
 
 If Chrome is already installed, skip the Chromium installation and run `CHROME_CHANNEL=chrome node scripts/verify.mjs`. For a standalone Compose executable, set `COMPOSE_BIN` to its path.
 
-The script creates an isolated Compose project with a temporary database volume and a dynamically assigned port. It cleans up the project when the run finishes.
+The first two scripts each create and remove an isolated Compose project with a temporary database volume and a dynamically assigned port. The last command validates the dashboard definition. With the monitoring stack running, use `node monitoring/verify.mjs` to check the live replicas and run the panel queries.
 
 - Go integration tests run with the race detector. The concurrency tests send 64 requests for one seat and repeat the test with every request bypassing the Redis lock.
 - The frontend build runs component tests and checks TypeScript.
 - The recovery test stops Kafka, books and pays for a seat, restarts the API, and brings Kafka back. It checks that the ticket appears and compares the full seat map before and after recovery.
 - Two independent browser sessions exercise queueing, cancellation, session recovery, payment, ticket delivery, and hold expiration.
+- The [cluster test](scripts/verify-cluster.mjs) races 64 buyers for a single seat, kills the replica that handled the winner and checks idempotent replay, payment and ticket delivery on the survivors. After restart it reconciles all three replicas against MySQL.
 
 ## Load test results
+
+**200,000 concurrent sessions and 5,196.62 successful reservations/s** in the same test. The [first run](benchmarks/scale/after.json) and [repeat](benchmarks/scale/repeat.json) each created **156,000 distinct holds**. All 36 Redis samples per run showed 160,000 admitted users and 40,000 waiting. Every reservation matched its order, seat and event projection.
+
+| Measurement | Goal | First run | Repeat |
+|---|---:|---:|---:|
+| Live signed sessions | 200,000 | 200,000 | 200,000 |
+| Average successful holds/s | ≥ 5,000 | 5,196.62 | 5,190.00 |
+| Lowest one-second completion count | — | 5,095 | 4,673 |
+| Reservation HTTP P95 | < 100 ms | 31.509 ms | 76.213 ms |
+| Reservation HTTP P99 | — | 41.018 ms | 203.780 ms |
+| Errors / duplicate claims / mismatches | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+These were two 30-second runs on one Apple M4 host. The driver used pooled HTTP connections, one signed session per virtual user and an isolated inventory with extra seats. TPS counts new committed holds. Reservation latency excludes queue wait, payment and ticket delivery. It does not establish capacity for 200,000 open sockets or a sustained production workload.
+
+### Before and after optimization
+
+The [baseline](benchmarks/scale/before.json) and the cluster both received 5,200 scheduled reservation attempts/s. The original single server lost leases under load. The new configuration combines three Go replicas behind Nginx, adaptive polling and small MySQL transactions that group concurrent holds. Successful throughput rose **18.7%** and HTTP P95 fell **96.5%**.
+
+![Successful holds rose from 4,378 to 5,197 per second. Reservation P95 fell from 890.298 to 31.509 ms, with no errors or queue re-entries.](benchmarks/charts/scale-comparison.svg)
+
+In a separate **single-replica** test, 15,600 unpaid holds expired. Batched expiration released every seat in **3.052 seconds** from the first deadline, down from 155.902 seconds. The observed release rate rose from 100.06 to 5,111.83 seats/s. Both tests reconciled all 31,200 event receipts.
+
+![Observed seat releases rose from 100.06 to 5,111.83 per second. The last seat was free within 56.5 ms of the final deadline.](benchmarks/charts/expiry-comparison.svg)
+
+The [failover test](benchmarks/scale/cluster.json) had 64 buyers compete for one seat. After the winning replica was killed, the two survivors returned the original order, accepted payment and issued exactly one ticket. The ticket was visible 1.435 seconds after the kill command began.
+
+See the [test protocol, intermediate result and raw data](benchmarks/scale/README.md). Run `node scripts/verify-scale.mjs` to check the numbers or `node scripts/benchmark-charts.mjs` to regenerate the charts.
+
+### Earlier single-instance tests
+
+These measurements come from the earlier 100,000-session milestone.
 
 One API instance handled **100,000 live polling sessions** while completing **2,099 successful reservations/s** at **26.46 ms P95**. All 63,000 reservation requests succeeded in the [combined run](benchmarks/reservations/mixed.json). The slowest one-second interval still completed 2,055 reservations.
 
@@ -114,7 +161,7 @@ One API instance handled **100,000 live polling sessions** while completing **2,
 
 Reservation latency covers `POST /api/orders` from HTTP dispatch through response decoding. It includes the admission check and MySQL commit, and excludes time in the waiting room, payment and ticket delivery. Only successful new holds count toward reservation throughput.
 
-### Before and after optimization
+#### Earlier database and event optimizations
 
 Both builds completed **63,000 reservations** in the standalone test at 2,100 requests/s for 30 seconds. Each buyer requested a different seat. With batching and database changes, **P95 latency fell 35.15%**, from 2.367 ms to 1.535 ms.
 
@@ -148,7 +195,7 @@ The Redis script now skips redundant work when the waiting room is full. The [be
 
 ![With 100,000 live sessions, P95 client poll dispatch delay fell from 642.420 to 249.922 ms and P99 reservation latency fell from 50.772 to 33.260 ms.](benchmarks/charts/queue-tuning.svg)
 
-### Test conditions
+#### Earlier test conditions
 
 The load generator and services shared one Apple M4 host with 16 GiB RAM. Clients used signed sessions over pooled loopback HTTP connections. The combined test added 63,000 seats to an isolated database and admitted 65,000 sessions while 35,000 waited. The demo defaults remain 96 seats and 100 active admissions. These short local runs exclude public network latency and multi-node failover.
 
@@ -177,6 +224,9 @@ In a second terminal, run `npm --prefix web run dev` for live frontend updates. 
 | `HOLD_SECONDS` | `300` | Seat hold duration in seconds |
 | `QUEUE_MAX_ACTIVE` | `100` | Maximum active admission leases |
 | `QUEUE_RATE` | `20` | Base admissions per second before throttling |
+| `MYSQL_POOL_SIZE` | `40` | Connections per server, 12 by default in the cluster |
+| `RESERVATION_BATCH_MS` | `0` | Reservation grouping window, 0 to disable or 1–20 ms, cluster default 6 |
+| `METRICS_ENABLED` | Off | Set to `1` for per-replica metrics, enabled by the cluster overlay |
 
 ### Run tests directly
 
@@ -191,4 +241,4 @@ TEST_DSN='ticket:ticket@tcp(127.0.0.1:3306)/ticket_test?parseTime=true' \
 
 ### Deployment scope
 
-The demo uses single-node services and development credentials. Compose binds the app to the loopback interface. Production deployment would require user authentication, a payment provider, refund reconciliation, secret management, encrypted connections, and high availability.
+Each deployment uses one MySQL server, Redis server and Kafka broker with development credentials. The cluster also has one gateway. Compose binds the app to the loopback interface. Production deployment would require user authentication, a payment provider, refund reconciliation, secret management, encrypted connections, and high availability.

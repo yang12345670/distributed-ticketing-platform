@@ -93,7 +93,7 @@
     <rect width="385" height="96" rx="9" fill="#f3f6f9" stroke="#d2dfe6"/>
     <text x="17" y="27" class="noteTitle">While waiting</text>
     <text x="17" y="53" class="note">Poll again after retryMs. Once admitted,</text>
-    <text x="17" y="76" class="note">renew the lease every five seconds.</text>
+    <text x="17" y="76" class="note">renew when the server requests it.</text>
   </g>
   <g transform="translate(0 390)">
     <text class="msg" x="198" y="-7">GET /api/event</text>

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"ticketing/internal/booking"
@@ -20,9 +21,10 @@ import (
 )
 
 type api struct {
-	store *booking.Store
-	room  *queue.Queue
-	key   []byte
+	store           *booking.Store
+	room            *queue.Queue
+	key             []byte
+	lastObservation atomic.Int64
 }
 
 func (a *api) handler(dist string) http.Handler {
@@ -145,8 +147,14 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	start := time.Now()
 	o, err := a.store.Reserve(ctx, id, in.SeatID, key)
-	if e := a.room.Observe(ctx, time.Since(start)); e != nil {
-		slog.Warn("record queue latency", "error", e)
+	// Sample the shared latency signal at most once per 5 ms per replica.
+	elapsed := time.Since(start)
+	prev := a.lastObservation.Load()
+	now := time.Now().UnixMilli()
+	if (now < prev || now-prev >= 5) && a.lastObservation.CompareAndSwap(prev, now) {
+		if e := a.room.Observe(ctx, elapsed); e != nil {
+			slog.Warn("record queue latency", "error", e)
+		}
 	}
 	respond(w, o, err)
 }

@@ -107,7 +107,7 @@ func TestGuardOwnership(t *testing.T) {
 	s := testStore(t)
 	key := []string{"ticket:seat:" + rand.Text()}
 	ctx := t.Context()
-	must(t, acquire.Run(ctx, s.Redis, key, "new", 5000).Err())
+	must(t, s.Redis.SetNX(ctx, key[0], "new", 5*time.Second).Err())
 	must(t, release.Run(ctx, s.Redis, key, "old").Err())
 	if v, err := s.Redis.Get(ctx, key[0]).Result(); err != nil || v != "new" {
 		t.Fatalf("new lease lost: %q %v", v, err)
@@ -209,9 +209,9 @@ func TestRetryAcrossGuardAndCancellation(t *testing.T) {
 	// Model a committed request whose Redis unlock is still in flight.
 	key := []string{"ticket:seat:D7"}
 	guard := rand.Text()
-	ok, err := acquire.Run(ctx, s.Redis, key, guard, 5000).Int()
+	ok, err := s.Redis.SetNX(ctx, key[0], guard, 5*time.Second).Result()
 	must(t, err)
-	if ok != 1 {
+	if !ok {
 		t.Fatal("could not establish guard")
 	}
 	retry, err := s.Reserve(ctx, user, "D7", "retry-me")

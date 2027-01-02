@@ -13,16 +13,29 @@ local function sweep(key, linked)
         if linked then redis.call('ZREM', linked, unpack(expired)) end
     end
 end
-sweep(active)
-sweep(heartbeat, waiting)
 
 local function live(key, member)
     local untilMs = redis.call('ZSCORE', key, member)
     return untilMs and tonumber(untilMs) > now
 end
 
+-- Spread renewal times as the room grows. At peak population the
+-- 20-second admission lease retains at least 8 seconds of headroom.
+local function interval(n)
+    return math.min(12000, 5000 + math.floor(math.max(0, n - 1000) / 16))
+end
+-- A renewal at capacity cannot advance the FIFO if the last sweep in
+-- this millisecond already removed all expired leases. Recheck capacity
+-- so an intervening Leave immediately makes a slot available.
 local previous = redis.call('ZSCORE', active, token)
 local renewing = previous and tonumber(previous) > now
+if renewing and redis.call('ZCARD', active) >= limit and
+   tonumber(redis.call('HGET', bucket, 'swept')) == now then
+    redis.call('ZADD', active, lease, token)
+    return {1, 0, redis.call('ZCARD', waiting), interval(limit)}
+end
+sweep(active)
+sweep(heartbeat, waiting)
 if renewing then
     redis.call('ZADD', active, lease, token)
 else
@@ -43,7 +56,12 @@ rate = rate * math.max(0.1, pressure)
 -- When the room is full an arriving poll cannot spend tokens. Defer
 -- refilling the bucket until capacity opens, using elapsed server time.
 -- The next refill is still capped at one burst at the then-current rate.
-local free = limit - redis.call('ZCARD', active)
+local activeCount = redis.call('ZCARD', active)
+local free = limit - activeCount
+local renewMs = interval(activeCount)
+if free <= 0 and renewing then
+    redis.call('HSET', bucket, 'swept', now)
+end
 if free > 0 and depth > 0 then
     local burst = math.max(1, math.floor(rate))
     local state = redis.call('HMGET', bucket, 'tokens', 'last')
@@ -70,8 +88,12 @@ end
 -- Discard idle room state even if polling ceases altogether.
 for i = 1,4 do redis.call('EXPIRE', KEYS[i], 90) end
 
-if renewing then return {1, 0, depth, 5000} end
+if renewing then return {1, 0, depth, renewMs} end
 local rank = redis.call('ZRANK', waiting, token)
-if not rank then return {1, 0, depth, 5000} end
+if not rank then return {1, 0, depth, renewMs} end
 local retry = math.min(4000, math.max(1000, math.ceil(1000*(rank+1)/rate)))
+-- When full, distant waiters can back off without delaying the front.
+if free <= 0 and rank >= 1000 then
+    retry = math.min(12000, math.max(retry, 1000 + rank))
+end
 return {0, rank+1, depth, retry}

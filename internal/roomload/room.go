@@ -261,7 +261,7 @@ func Run(cfg Config, ready chan<- []string) Report {
 				u.renewals++
 			}
 			st := m.status
-			if m.err == nil && (st.RetryMs <= 0 || st.RetryMs > 5000 || st.Admitted != (st.Position == 0) || st.Position < 0 || st.Position > st.Depth || st.Depth > n) {
+			if m.err == nil && (st.RetryMs <= 0 || st.RetryMs > 12000 || st.Admitted != (st.Position == 0) || st.Position < 0 || st.Position > st.Depth || st.Depth > n) {
 				m.err = fmt.Errorf("invalid queue response: %+v", st)
 			}
 			if m.err != nil {

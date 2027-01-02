@@ -37,3 +37,18 @@ func TestLatencyAndRateAccounting(t *testing.T) {
 		t.Fatalf("bad accounting: %+v", r)
 	}
 }
+
+func TestSuccessfulThroughputGate(t *testing.T) {
+	r := result{Valid: true, MinimumRPS: 5000, Mode: "fresh", CompletedRPS: 5200, CreatedRPS: 4999.99, P95ms: 20, ScheduleP95ms: 21}
+	if r.atTarget() {
+		t.Fatal("counted conflicts or rounded throughput")
+	}
+	r.CreatedRPS = 5000
+	if !r.atTarget() {
+		t.Fatal("rejected exact target")
+	}
+	r.ScheduleP95ms = 100
+	if r.atTarget() {
+		t.Fatal("ignored dispatch delay")
+	}
+}

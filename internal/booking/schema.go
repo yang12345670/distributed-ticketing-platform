@@ -3,8 +3,10 @@ package booking
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
+	"github.com/go-sql-driver/mysql"
 	"ticketing/internal/events"
 )
 
@@ -39,6 +41,21 @@ var schema = []string{
 func Init(ctx context.Context, db *sql.DB) ([]byte, error) {
 	for _, stmt := range append(schema, events.Schema...) {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return nil, err
+		}
+	}
+	// Upgrade existing outboxes without changing the retry lease. Historical
+	// rows receive the migration timestamp. Concurrent starters may race
+	// on the same ADD COLUMN, in which case MySQL returns duplicate column.
+	var exists int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
+ WHERE table_schema=DATABASE() AND table_name='outbox' AND column_name='enqueued_at'`).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		_, err := db.ExecContext(ctx, "ALTER TABLE outbox ADD COLUMN enqueued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)")
+		var me *mysql.MySQLError
+		if err != nil && (!errors.As(err, &me) || me.Number != 1060) {
 			return nil, err
 		}
 	}

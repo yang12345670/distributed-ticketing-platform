@@ -1,0 +1,439 @@
+{
+  "Room": {
+    "StartUTC": "2027-01-02T04:45:17.32841Z",
+    "Users": 200000,
+    "Workers": 128,
+    "MaxActive": 160000,
+    "ConfiguredRampMS": 20000,
+    "ActualRampMS": 20000,
+    "HoldMS": 35000,
+    "Session": {
+      "Requests": 200000,
+      "P50us": 2030,
+      "P95us": 4570,
+      "P99us": 5633,
+      "MaxUs": 28680
+    },
+    "Join": {
+      "Requests": 200000,
+      "P50us": 244,
+      "P95us": 741,
+      "P99us": 1769,
+      "MaxUs": 16286
+    },
+    "Renewal": {
+      "Requests": 628055,
+      "P50us": 5577,
+      "P95us": 17627,
+      "P99us": 27290,
+      "MaxUs": 157096
+    },
+    "SteadyPoll": {
+      "Requests": 503949,
+      "P50us": 7050,
+      "P95us": 18737,
+      "P99us": 29089,
+      "MaxUs": 157096
+    },
+    "SteadyScheduleLag": {
+      "Requests": 503949,
+      "P50us": 3216147,
+      "P95us": 4786795,
+      "P99us": 5440964,
+      "MaxUs": 5555097
+    },
+    "SteadyRPS": 14398.542857142857,
+    "MinSteadyPollsPerUser": 2,
+    "Errors": 0,
+    "Samples": [
+      {
+        "ElapsedMS": 0,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 1000,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 2000,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 3003,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 4002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 5002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 6001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 7002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 8002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 9002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 10001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 11001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 12005,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 13001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 14001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 15003,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 16000,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 17002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 18001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 19004,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 20002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 21001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 22002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 23002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 24002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 25001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 26001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 27001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 28005,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 29002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 30017,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 31001,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 32002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 33000,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 34002,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      },
+      {
+        "ElapsedMS": 35000,
+        "Waiting": 40000,
+        "Heartbeats": 40000,
+        "LiveWaiting": 40000,
+        "Active": 160000,
+        "LiveActive": 160000,
+        "Sequence": 200000
+      }
+    ],
+    "Pass": true
+  },
+  "Mode": "fresh",
+  "TargetRPS": 5200,
+  "MinimumRPS": 5000,
+  "Seconds": 30,
+  "Attempts": 156000,
+  "Admitted": 156000,
+  "Created": 156000,
+  "Conflicts": 0,
+  "Errors": 0,
+  "ElapsedSeconds": 30.0578305,
+  "CompletedRPS": 5189.995332497467,
+  "CreatedRPS": 5189.995332497467,
+  "P50ms": 33.962,
+  "P95ms": 76.213,
+  "P99ms": 203.78,
+  "SuccessP95ms": 76.213,
+  "ScheduleP95ms": 77.191,
+  "StartLagP95ms": 2.488,
+  "CompletedPerSecond": [
+    5138,
+    5039,
+    5220,
+    5222,
+    5192,
+    5141,
+    5310,
+    5197,
+    5137,
+    5243,
+    5236,
+    5134,
+    5204,
+    5207,
+    5088,
+    5311,
+    5238,
+    5192,
+    5179,
+    5106,
+    5295,
+    5264,
+    5122,
+    5118,
+    5261,
+    5224,
+    5221,
+    5083,
+    4673,
+    5708
+  ],
+  "HTTPStatuses": {
+    "200": 156000
+  },
+  "Orders": 156000,
+  "SeatsClaimed": 156000,
+  "DuplicateClaims": 0,
+  "MissingOrMismatched": 0,
+  "Outbox": 156000,
+  "PendingAtEnd": 0,
+  "PendingAfterDrain": 0,
+  "DrainSeconds": 0.10143825,
+  "Valid": true,
+  "MeetsTarget": true
+}

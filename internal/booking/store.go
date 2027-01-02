@@ -23,10 +23,7 @@ var (
 	ErrConflict = errors.New("This seat is taken or you already have a seat on hold. Refresh to check your order.")
 	ErrState    = errors.New("This order has expired or changed. Refresh to see its current status.")
 	ErrNotFound = errors.New("Order not found.")
-	acquire     = redis.NewScript(`
- if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end
- return 0`)
-	release = redis.NewScript(`
+	release     = redis.NewScript(`
  if redis.call('GET', KEYS[1]) == ARGV[1] then
    return redis.call('DEL', KEYS[1])
  end
@@ -34,9 +31,11 @@ var (
 )
 
 type Store struct {
-	DB      *sql.DB
-	Redis   *redis.Client
-	HoldTTL time.Duration
+	DB          *sql.DB
+	Redis       *redis.Client
+	HoldTTL     time.Duration
+	BatchWindow time.Duration
+	batches     batcher
 }
 
 type Seat struct {
@@ -126,11 +125,11 @@ func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order
 	rand.Read(nonce[:])
 	id := hex.EncodeToString(nonce[:])
 	key := "ticket:seat:" + seat
-	ok, err := acquire.Run(ctx, s.Redis, []string{key}, id, 5000).Int()
+	ok, err := s.Redis.SetNX(ctx, key, id, 5*time.Second).Result()
 	if err != nil {
 		return Order{}, err
 	}
-	if ok != 1 {
+	if !ok {
 		// A previous request may have committed just before releasing the guard.
 		if request != "" {
 			return s.replay(ctx, owner, seat, request)
@@ -149,7 +148,7 @@ func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order
 	if request == "" {
 		request = id
 	}
-	o, err := retryDeadlock(ctx, func() (Order, error) { return s.claim(ctx, id, owner, seat, request) })
+	o, err := s.reserveClaim(ctx, id, owner, seat, request)
 	var duplicate *mysql.MySQLError
 	if errors.As(err, &duplicate) && duplicate.Number == 1062 {
 		return s.replay(ctx, owner, seat, request)
@@ -250,32 +249,4 @@ func (s *Store) finishOnce(ctx context.Context, owner, id, target string) (Order
 		return Order{}, ErrState
 	}
 	return o, nil
-}
-
-// Expire finds overdue holds after a restart as well as during normal use.
-// Competing workers may select the same rows; Finish is idempotent.
-func (s *Store) Expire(ctx context.Context) error {
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,owner FROM orders WHERE status='held' AND expires_at<=UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT 100")
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var batch [][2]string
-	for rows.Next() {
-		var item [2]string
-		if err := rows.Scan(&item[0], &item[1]); err != nil {
-			return err
-		}
-		batch = append(batch, item)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	var first error
-	for _, item := range batch {
-		if _, err := s.Finish(ctx, item[1], item[0], "expired"); err != nil && !errors.Is(err, ErrState) && first == nil {
-			first = err
-		}
-	}
-	return first
 }

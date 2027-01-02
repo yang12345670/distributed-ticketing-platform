@@ -53,7 +53,7 @@ func main() {
 	}
 	db := sql.OpenDB(connector)
 	defer db.Close()
-	const poolSize = 50
+	poolSize := positive("MYSQL_POOL_SIZE", 40)
 	db.SetMaxOpenConns(poolSize)
 	db.SetMaxIdleConns(poolSize)
 	db.SetConnMaxLifetime(5 * time.Minute)
@@ -66,23 +66,34 @@ func main() {
 		log.Fatal("database initialization: ", err)
 	}
 	store := &booking.Store{DB: db, Redis: client, HoldTTL: time.Duration(positive("HOLD_SECONDS", 300)) * time.Second}
+	if raw := os.Getenv("RESERVATION_BATCH_MS"); raw != "" && raw != "0" {
+		ms := positive("RESERVATION_BATCH_MS", 4)
+		if ms > 20 {
+			log.Fatal("RESERVATION_BATCH_MS must be between 0 and 20")
+		}
+		store.BatchWindow = time.Duration(ms) * time.Millisecond
+	}
 	room := queue.NewWithLimits(client, positive("QUEUE_MAX_ACTIVE", 100), positive("QUEUE_RATE", 20))
 	app := &api{store: store, room: room, key: key}
-	srv := &http.Server{Addr: setting("HTTP_ADDR", "127.0.0.1:8080"), Handler: app.handler(setting("WEB_DIST", "web/dist")),
+	handler := app.handler(setting("WEB_DIST", "web/dist"))
+	if os.Getenv("METRICS_ENABLED") == "1" {
+		handler = instrument(handler, stateCollector{db, room})
+	}
+	srv := &http.Server{Addr: setting("HTTP_ADDR", "127.0.0.1:8080"), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	var workers sync.WaitGroup
 	workers.Go(func() { events.Run(ctx, db, setting("KAFKA_ADDR", "127.0.0.1:9092")) })
 	workers.Go(func() {
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
 		for ctx.Err() == nil {
+			delay := 100 * time.Millisecond
 			if err := store.Expire(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("expire holds", "error", err)
+				delay = time.Second
 			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-time.After(delay):
 			}
 		}
 	})

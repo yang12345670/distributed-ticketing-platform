@@ -131,3 +131,18 @@ func (q *Queue) Observe(ctx context.Context, latency time.Duration) error {
 	}
 	return observe.Run(ctx, q.client, []string{q.keys[latencyKey]}, float64(latency)/float64(time.Millisecond)).Err()
 }
+
+// Population returns live heartbeats and leases at a single Redis timestamp,
+// excluding abandoned entries that the next poll has yet to sweep.
+func (q *Queue) Population(ctx context.Context) (waiting, active int64, err error) {
+	counts, err := population.Run(ctx, q.client, []string{q.keys[heartbeatKey], q.keys[activeKey]}).Int64Slice()
+	if err != nil {
+		return 0, 0, err
+	}
+	return counts[0], counts[1], nil
+}
+
+var population = redis.NewScript(`
+local t=redis.call('TIME')
+local bound='('..(t[1]*1000+math.floor(t[2]/1000))
+return {redis.call('ZCOUNT',KEYS[1],bound,'+inf'),redis.call('ZCOUNT',KEYS[2],bound,'+inf')}`)

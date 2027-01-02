@@ -1,0 +1,26 @@
+# Apply after compose.yaml. Only Nginx publishes an application port.
+services:
+  app:
+    ports: !reset []
+    deploy:
+      replicas: 3
+    environment:
+      METRICS_ENABLED: "1"
+      MYSQL_POOL_SIZE: "${MYSQL_POOL_SIZE:-12}"
+      RESERVATION_BATCH_MS: "${RESERVATION_BATCH_MS:-6}"
+  gateway:
+    build: ./deploy/nginx
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      app:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"

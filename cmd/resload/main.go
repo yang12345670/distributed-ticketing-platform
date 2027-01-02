@@ -42,12 +42,13 @@ type result struct {
 	Room                                     *roomload.Report `json:",omitempty"`
 	Mode                                     string
 	Paid                                     int `json:",omitempty"`
-	TargetRPS, Seconds, Attempts             int
+	TargetRPS, MinimumRPS, Seconds, Attempts int
 	Admitted, Created, Conflicts, Errors     int
 	ElapsedSeconds, CompletedRPS, CreatedRPS float64
 	P50ms, P95ms, P99ms, SuccessP95ms        float64
 	ScheduleP95ms, StartLagP95ms             float64
 	CompletedPerSecond                       []int
+	HTTPStatuses                             map[int]int
 	Orders, SeatsClaimed, DuplicateClaims    int
 	MissingOrMismatched, Outbox              int
 	PendingAtEnd, PendingAfterDrain          int
@@ -159,7 +160,9 @@ func percentile(xs []time.Duration, p int) float64 {
 func summarize(samples []sample, start, end time.Time, r *result) {
 	var durations, success, scheduled, lag []time.Duration
 	r.CompletedPerSecond = make([]int, r.Seconds)
+	r.HTTPStatuses = make(map[int]int)
 	for i, s := range samples {
+		r.HTTPStatuses[s.status]++
 		if s.owner != "" {
 			r.Admitted++
 			durations = append(durations, s.elapsed)
@@ -254,7 +257,12 @@ func audit(db *sql.DB, samples []sample, r *result, end time.Time, drain time.Du
 		r.SeatsClaimed == r.Created && r.Outbox == r.Created+r.Paid &&
 		r.MissingOrMismatched == 0 && r.DuplicateClaims == 0 &&
 		r.Errors == 0 && r.PendingAfterDrain == 0
-	r.MeetsTarget = r.Valid && r.CompletedRPS >= 2000 && r.P95ms < 100 && r.ScheduleP95ms < 100 && (r.Mode != "fresh" || r.CreatedRPS >= 2000)
+	r.MeetsTarget = r.atTarget()
+}
+
+func (r result) atTarget() bool {
+	return r.Valid && r.CompletedRPS >= float64(r.MinimumRPS) && r.P95ms < 100 && r.ScheduleP95ms < 100 &&
+		(r.Mode != "fresh" || r.CreatedRPS >= float64(r.MinimumRPS))
 }
 func offset(i, rate int) time.Duration { return time.Duration(i) * time.Second / time.Duration(rate) }
 
@@ -271,6 +279,7 @@ func main() {
 	var r result
 	flag.StringVar(&r.Mode, "mode", "fresh", "fresh inventory, hot (96 seats), or race (64 buyers per burst, winners pay)")
 	flag.IntVar(&r.TargetRPS, "rate", 2100, "scheduled posts per second")
+	flag.IntVar(&r.MinimumRPS, "min-rps", 2000, "required completed rate (new holds in fresh mode)")
 	flag.IntVar(&r.Seconds, "seconds", 30, "offered load duration")
 	port := flag.Int("port", 18190, "loopback HTTP port")
 	drain := flag.Duration("drain", 30*time.Second, "maximum time to wait for projection")
@@ -280,7 +289,7 @@ func main() {
 	if *population != 0 && (*population <= *maxActive || *maxActive < r.Seconds*r.TargetRPS) {
 		log.Fatal("combined mode needs users > admission cap >= attempts")
 	}
-	if r.TargetRPS < 1 || r.TargetRPS > 20000 || r.Seconds < 1 || r.Seconds > 180 || r.Mode != "hot" && r.Mode != "fresh" && r.Mode != "race" {
+	if r.MinimumRPS < 1 || r.TargetRPS < 1 || r.TargetRPS > 20000 || r.Seconds < 1 || r.Seconds > 180 || r.Mode != "hot" && r.Mode != "fresh" && r.Mode != "race" {
 		log.Fatal("invalid workload")
 	}
 	r.Attempts = r.TargetRPS * r.Seconds
