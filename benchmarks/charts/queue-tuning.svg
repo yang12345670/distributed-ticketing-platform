@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="228" viewBox="0 0 864 228" role="img" aria-labelledby="title desc">
+<title id="title">Queue tuning with 100,000 live sessions</title>
+<desc id="desc">P95 client poll dispatch delay fell from 642.420 ms to 249.922 ms. P99 reservation HTTP latency fell from 50.772 ms to 33.260 ms.</desc>
+<rect x="0.5" y="0.5" width="863" height="227" rx="14" fill="#f9fbfc" stroke="#d8e2e6"/>
+<g font-family="Arial, Helvetica, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="28" y="40" font-size="25" fill="#142c33" font-weight="700" text-anchor="start">Queue tuning with 100,000 live sessions</text>
+<rect x="634" y="26" width="18" height="13" rx="2" fill="#5a6b92"/>
+<text x="661" y="39" font-size="18" fill="#142c33" font-weight="600" text-anchor="start">Before</text>
+<rect x="747" y="26" width="18" height="13" rx="2" fill="#00796f"/>
+<text x="774" y="39" font-size="18" fill="#142c33" font-weight="600" text-anchor="start">After</text>
+<rect x="28" y="59" width="808" height="1" rx="0" fill="#d8e2e6"/>
+<rect x="432" y="80" width="1" height="127" rx="0" fill="#d8e2e6"/>
+<text x="28" y="97" font-size="19" fill="#142c33" font-weight="700" text-anchor="start">P95 client poll dispatch delay</text>
+<rect x="28" y="115" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="28" y="115" width="260" height="20" rx="2" fill="#5a6b92"/>
+<text x="404" y="131" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">642.420 ms</text>
+<rect x="28" y="147" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="28" y="147" width="101.148" height="20" rx="2" fill="#00796f"/>
+<text x="404" y="163" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">249.922 ms</text>
+<text x="28" y="202" font-size="17" fill="#00796f" font-weight="700" text-anchor="start">61.10% lower</text>
+<text x="460" y="97" font-size="19" fill="#142c33" font-weight="700" text-anchor="start">P99 reservation HTTP latency</text>
+<rect x="460" y="115" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="460" y="115" width="260" height="20" rx="2" fill="#5a6b92"/>
+<text x="836" y="131" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">50.772 ms</text>
+<rect x="460" y="147" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="460" y="147" width="170.322" height="20" rx="2" fill="#00796f"/>
+<text x="836" y="163" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">33.260 ms</text>
+<text x="460" y="202" font-size="17" fill="#00796f" font-weight="700" text-anchor="start">34.49% lower</text>
+</g>
+</svg>

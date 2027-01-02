@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="228" viewBox="0 0 864 228" role="img" aria-labelledby="title desc">
+<title id="title">Event delivery after the load test</title>
+<desc id="desc">Pending events at first check fell from 33,200 to 0. Time to observe zero pending events fell from 20.415 s to 0.024 s.</desc>
+<rect x="0.5" y="0.5" width="863" height="227" rx="14" fill="#f9fbfc" stroke="#d8e2e6"/>
+<g font-family="Arial, Helvetica, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="28" y="40" font-size="25" fill="#142c33" font-weight="700" text-anchor="start">Event delivery after the load test</text>
+<rect x="634" y="26" width="18" height="13" rx="2" fill="#5a6b92"/>
+<text x="661" y="39" font-size="18" fill="#142c33" font-weight="600" text-anchor="start">Before</text>
+<rect x="747" y="26" width="18" height="13" rx="2" fill="#00796f"/>
+<text x="774" y="39" font-size="18" fill="#142c33" font-weight="600" text-anchor="start">After</text>
+<rect x="28" y="59" width="808" height="1" rx="0" fill="#d8e2e6"/>
+<rect x="432" y="80" width="1" height="127" rx="0" fill="#d8e2e6"/>
+<text x="28" y="97" font-size="19" fill="#142c33" font-weight="700" text-anchor="start">Pending events at first check</text>
+<rect x="28" y="115" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="28" y="115" width="260" height="20" rx="2" fill="#5a6b92"/>
+<text x="404" y="131" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">33,200</text>
+<rect x="28" y="147" width="260" height="20" rx="2" fill="#e5ebef"/>
+<text x="404" y="163" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">0</text>
+<text x="28" y="202" font-size="17" fill="#00796f" font-weight="700" text-anchor="start">33,200 fewer events</text>
+<text x="460" y="97" font-size="19" fill="#142c33" font-weight="700" text-anchor="start">Time to observe zero pending events</text>
+<rect x="460" y="115" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="460" y="115" width="260" height="20" rx="2" fill="#5a6b92"/>
+<text x="836" y="131" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">20.415 s</text>
+<rect x="460" y="147" width="260" height="20" rx="2" fill="#e5ebef"/>
+<rect x="460" y="147" width="0.312" height="20" rx="0.156" fill="#00796f"/>
+<text x="836" y="163" font-size="18" fill="#142c33" font-weight="600" text-anchor="end">0.024 s</text>
+<text x="460" y="202" font-size="17" fill="#00796f" font-weight="700" text-anchor="start">20.39 s shorter</text>
+</g>
+</svg>

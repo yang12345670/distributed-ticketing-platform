@@ -100,7 +100,18 @@ Reservation latency covers `POST /api/orders` from HTTP dispatch through respons
 
 ### Before and after optimization
 
-Both standalone runs scheduled 2,100 reservations/s for 30 seconds, each for a different seat. The baseline used commit `7ff5d6b` with only the seat ID validator extended for the larger inventory. Both builds kept up with the offered load. The largest improvement was in event delivery.
+Both builds completed **63,000 reservations** in the standalone test at 2,100 requests/s for 30 seconds. Each buyer requested a different seat. With batching and database changes, **P95 latency fell 35.15%**, from 2.367 ms to 1.535 ms.
+
+![Reservation latency before and after optimization. Median latency fell from 1.605 to 0.675 ms, P95 from 2.367 to 1.535 ms, and P99 from 5.645 to 3.482 ms.](benchmarks/charts/reservation-latency.svg)
+
+The Kafka relay and consumer now process up to 256 events per batch. The first database check after the optimized run found **zero pending events**, down from 33,200. The test confirmed the backlog was clear after 0.024 seconds, down from 20.415 seconds.
+
+![Pending outbox events at the first check fell from 33,200 to zero. The time to observe zero pending events fell from 20.415 seconds to 0.024 seconds.](benchmarks/charts/event-delivery.svg)
+
+<details>
+<summary>Exact measurements, source data and implementation changes</summary>
+
+The baseline used commit `7ff5d6b` with only the seat ID validator extended for the larger inventory.
 
 | Metric | [Before](benchmarks/reservations/baseline.json) | [After batching and database changes](benchmarks/reservations/distinct.json) | Change |
 |---|---:|---:|---:|
@@ -111,15 +122,21 @@ Both standalone runs scheduled 2,100 reservations/s for 30 seconds, each for a d
 | Pending outbox events at first check | 33,200 | 0 | 33,200 fewer |
 | Time after load ended to observe zero pending events | 20.415 s | 0.024 s | 20.39 s shorter |
 
-The Kafka relay and consumer now process up to 256 events per batch. New reservations skip a redundant database lookup, and MySQL still enforces idempotency. The consumer locks outbox rows in primary-key order. The booking service retries a transaction only after MySQL confirms a deadlock rollback.
+New reservations skip a redundant database lookup, and MySQL still enforces idempotency. The consumer locks outbox rows in primary-key order. The booking service retries a transaction only after MySQL confirms a deadlock rollback.
 
-The Redis script now skips redundant work when the room is full. In two runs with 100,000 live sessions, the client's P95 delay in sending a scheduled queue poll fell from [642 ms](benchmarks/reservations/mixed-before-queue-tuning.json) to [250 ms](benchmarks/reservations/mixed.json). This measures scheduling delay separately from HTTP latency.
+</details>
+
+#### Queue tuning under combined load
+
+The Redis script now skips redundant work when the waiting room is full. The [before](benchmarks/reservations/mixed-before-queue-tuning.json) and [after](benchmarks/reservations/mixed.json) runs each kept 100,000 sessions live while creating 63,000 reservations. At P95, the client sent scheduled polls 250 ms late, down from 642 ms. Separately, P99 reservation latency fell 34.49%.
+
+![With 100,000 live sessions, P95 client poll dispatch delay fell from 642.420 to 249.922 ms and P99 reservation latency fell from 50.772 to 33.260 ms.](benchmarks/charts/queue-tuning.svg)
 
 ### Test conditions
 
 The load generator and services shared one Apple M4 host with 16 GiB RAM. Clients used signed sessions over pooled loopback HTTP connections. The combined test added 63,000 seats to an isolated database and admitted 65,000 sessions while 35,000 waited. The demo defaults remain 96 seats and 100 active admissions. These short local runs exclude public network latency and multi-node failover.
 
-See the [full benchmark report](benchmarks/README.md) for test settings, limitations, raw measurements and reproduction steps.
+See the [full benchmark report](benchmarks/README.md) for test settings, limitations, raw measurements and reproduction steps. Run `node scripts/benchmark-charts.mjs` to regenerate the charts from the recorded JSON files.
 
 ## Local development
 
