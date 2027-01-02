@@ -4,6 +4,8 @@ Soundstage is a concert booking demo built with Go, React, and TypeScript. The d
 
 **Payments are simulated.** Soundstage never collects card details or charges money.
 
+See [load test results](#load-test-results) and the [before-and-after comparison](#before-and-after-optimization).
+
 ## Quick start
 
 Start Docker with Compose v2 installed, then run this command from the repository root.
@@ -84,9 +86,40 @@ The script creates an isolated Compose project with a temporary database volume 
 
 ## Load test results
 
-One local API instance sustained 100,000 live polling sessions while creating 63,000 distinct reservations in 30.014 seconds. That is **2,099 successful reservations/s** with **26.46 ms P95** excluding queue time. In a separate payment race, 63,360 attempts produced exactly 96 paid orders for 96 seats. After a Kafka outage and an API crash, both final runs verified all 1,000 orders and 2,000 events within 13 seconds of starting Kafka.
+One API instance handled **100,000 live polling sessions** while completing **2,099 successful reservations/s** at **26.46 ms P95**. All 63,000 reservation requests succeeded in the [combined run](benchmarks/reservations/mixed.json). The slowest one-second interval still completed 2,055 reservations.
 
-The throughput test used expanded inventory and a higher admission cap. The demo still starts with 96 seats and admits up to 100 active sessions. See the [load test report](benchmarks/README.md) for the workload, limitations, raw measurements and reproduction steps.
+| Workload | Target | Measured result |
+|---|---|---|
+| [Waiting room](cmd/roomload/result-after.json) | 100,000 concurrent sessions | All 100,000 live at every check for 60 s, 24,986 polls/s, zero errors |
+| [Combined polling and reservations](benchmarks/reservations/mixed.json) | ≥ 2,000 reservations/s and P95 < 100 ms | 63,000 holds in 30.014 s, P95 26.46 ms, P99 33.26 ms |
+| [Reservations only](benchmarks/reservations/sustained.json) | ≥ 2,000 reservations/s for 60 s | 126,000 holds, at least 2,097 in every second, P95 1.584 ms |
+| [Payment race](benchmarks/reservations/paid-races.json) | Zero oversold seats | 63,360 attempts, 96 paid orders for 96 seats, 63,264 expected conflicts |
+| [Kafka outage and API crash](benchmarks/recovery/README.md) | Recovery within 30 s and zero inventory discrepancies | Full verification in 12.854 s and 12.222 s from Kafka restart. All 96 seats, 1,000 orders and 2,000 events matched in both runs. |
+
+Reservation latency covers `POST /api/orders` from HTTP dispatch through response decoding. It includes the admission check and MySQL commit, and excludes time in the waiting room, payment and ticket delivery. Only successful new holds count toward reservation throughput.
+
+### Before and after optimization
+
+Both standalone runs scheduled 2,100 reservations/s for 30 seconds, each for a different seat. The baseline used commit `7ff5d6b` with only the seat ID validator extended for the larger inventory. Both builds kept up with the offered load. The largest improvement was in event delivery.
+
+| Metric | [Before](benchmarks/reservations/baseline.json) | [After batching and database changes](benchmarks/reservations/distinct.json) | Change |
+|---|---:|---:|---:|
+| Successful reservations | 63,000 | 63,000 | Unchanged |
+| Median reservation latency | 1.605 ms | 0.675 ms | 57.94% lower |
+| P95 reservation latency | 2.367 ms | 1.535 ms | 35.15% lower |
+| P99 reservation latency | 5.645 ms | 3.482 ms | 38.32% lower |
+| Pending outbox events at first check | 33,200 | 0 | 33,200 fewer |
+| Time after load ended to observe zero pending events | 20.415 s | 0.024 s | 20.39 s shorter |
+
+The Kafka relay and consumer now process up to 256 events per batch. New reservations skip a redundant database lookup, and MySQL still enforces idempotency. The consumer locks outbox rows in primary-key order. The booking service retries a transaction only after MySQL confirms a deadlock rollback.
+
+The Redis script now skips redundant work when the room is full. In two runs with 100,000 live sessions, the client's P95 delay in sending a scheduled queue poll fell from [642 ms](benchmarks/reservations/mixed-before-queue-tuning.json) to [250 ms](benchmarks/reservations/mixed.json). This measures scheduling delay separately from HTTP latency.
+
+### Test conditions
+
+The load generator and services shared one Apple M4 host with 16 GiB RAM. Clients used signed sessions over pooled loopback HTTP connections. The combined test added 63,000 seats to an isolated database and admitted 65,000 sessions while 35,000 waited. The demo defaults remain 96 seats and 100 active admissions. These short local runs exclude public network latency and multi-node failover.
+
+See the [full benchmark report](benchmarks/README.md) for test settings, limitations, raw measurements and reproduction steps.
 
 ## Local development
 
