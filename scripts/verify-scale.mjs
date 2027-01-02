@@ -7,7 +7,9 @@ const before = read('before')
 const after = read('after')
 const repeat = read('repeat')
 
-for (const r of [before, after, repeat]) {
+const bursts = ['burst', 'burst-repeat'].map(name =>
+  JSON.parse(readFileSync(new URL('../benchmarks/endurance/' + name + '.json', import.meta.url))))
+for (const r of [before, after, repeat, ...bursts]) {
   assert.equal(r.Mode, 'fresh')
   assert.equal(r.Room.Users, 200000)
   assert.equal(r.TargetRPS, 5200)
@@ -29,6 +31,13 @@ for (const r of [before, after, repeat]) {
   assert.ok(r.Room.Pass && r.Room.MinSteadyPollsPerUser >= 1 && r.Room.Errors === 0)
   assert.equal(r.MinimumRPS, 5000)
   assert.ok(r.CreatedRPS >= r.MinimumRPS && r.P95ms < 100 && r.ScheduleP95ms < 100)
+  if (bursts.includes(r)) {
+    assert.ok(r.P99ms < 100 && Math.min(...r.CompletedPerSecond) >= 5000)
+    assert.equal(r.Room.ConfiguredRampMS, 20000)
+    assert.equal(r.Room.HoldMS, 35000)
+    assert.equal(r.Room.Session.Requests, 200000)
+    assert.equal(r.Room.Join.Requests, 200000)
+  }
   assert.deepEqual(r.HTTPStatuses, { 200: r.Attempts })
   for (const n of [r.Created, r.Orders, r.SeatsClaimed, r.Outbox]) assert.equal(n, r.Attempts)
   for (const n of [r.MissingOrMismatched, r.DuplicateClaims, r.PendingAfterDrain]) assert.equal(n, 0)
@@ -63,4 +72,4 @@ assert.equal(fault.contenders - fault.conflicts, 1)
 assert.notEqual(fault.heldByReplica, fault.replayedByReplica)
 assert.notEqual(fault.heldByReplica, fault.paidByReplica)
 assert.deepEqual(fault.audit, { orders: 1, paidOwners: 1, events: 2, inbox: 2, projections: 1 })
-console.log('Verified both mixed runs, replica totals, expiry waves and failover audit.')
+console.log('Verified the historical and current bursts, replica totals, expiry waves and failover audit.')

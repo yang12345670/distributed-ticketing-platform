@@ -15,12 +15,15 @@ go build -o bin/resload ./cmd/resload
 go build -o bin/expiryload ./cmd/expiryload
 ```
 
+Use the [benchmark profile](../../docs/request-limits.md#local-load-tests) only for isolated loopback clients that simulate many users from one address. Keep the standard profile for public traffic.
+
 In the server terminal, point the application at the dedicated services. The 12-second hold compresses the wait before expiration. The demo still uses a five-minute hold.
 
 ```sh
 export MYSQL_DSN='ticket:ticket@tcp(127.0.0.1:13326)/expiry_load'
 export REDIS_ADDR=127.0.0.1:16410 KAFKA_ADDR=127.0.0.1:19106
 export KAFKA_TOPIC=benchmark.expiry HTTP_ADDR=127.0.0.1:18190
+export RATE_LIMIT_PROFILE=benchmark
 export QUEUE_MAX_ACTIVE=50000 QUEUE_RATE=15000 HOLD_SECONDS=12
 export RESERVATION_BATCH_MS=6
 bin/server

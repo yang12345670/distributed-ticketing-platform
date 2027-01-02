@@ -1,0 +1,19 @@
+{
+  "replicas": 3,
+  "contenders": 64,
+  "conflicts": 63,
+  "heldByReplica": 3,
+  "replayedByReplica": 2,
+  "paidByReplica": 1,
+  "killToPaymentMs": 1164,
+  "killToTicketMs": 1438,
+  "replicasAfterRestart": 3,
+  "audit": {
+    "inbox": 2,
+    "events": 2,
+    "orders": 1,
+    "payments": 1,
+    "paidOwners": 1,
+    "projections": 1
+  }
+}

@@ -105,7 +105,7 @@ function TicketCard({ event, order }: { event: Concert, order: Order }) {
 }
 
 function Checkout({ booking }: { booking: Booking }) {
-  const {data, active, selected, ticket, setTicketId, submit, busy, offline, refresh} = booking
+  const {data, active, selected, ticket, setTicketId, submit, busy, offline, refresh, cooling} = booking
   const [, tick] = useState(0)
   const expires = Date.parse(active?.expiresAt || '')
   const seconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
@@ -124,7 +124,7 @@ function Checkout({ booking }: { booking: Booking }) {
   const seatId = ticket?.seatId || active?.seatId || selected?.id
   const price = ticket?.price ?? active?.price ?? data!.event.price
   const action = ticket ? (active ? 'Back to checkout' : 'Buy another ticket') : active ? 'Simulate payment' : 'Hold seat'
-  const disabled = busy || (!ticket && (offline || (active ? !seconds : !selected || !data?.queue?.admitted)))
+  const disabled = busy || (!ticket && (offline || cooling || (active ? !seconds : !selected || !data?.queue?.admitted)))
 
   return <aside className="card checkout">
     <h2>{ticket ? 'Order details' : active ? 'Checkout' : 'Your selection'}</h2>
@@ -142,9 +142,9 @@ function Checkout({ booking }: { booking: Booking }) {
     <div className="total">{ticket ? 'Paid' : 'Total'} <strong><small>CNY</small>{seatId ? price : 0}</strong></div>
     <button className="primary" disabled={!!disabled}
       onClick={() => ticket ? setTicketId('') : submit(active ? 'pay' : 'reserve')}>
-      {busy && busy !== 'cancel' ? <LoaderCircle className="spin" /> : <>{action}<ArrowRight /></>}
+      {busy && busy !== 'cancel' ? <LoaderCircle className="spin" /> : cooling && !ticket ? 'Please wait…' : <>{action}<ArrowRight /></>}
     </button>
-    {active && !ticket && <button className="secondary" onClick={() => submit('cancel')} disabled={!!busy || offline}>
+    {active && !ticket && <button className="secondary" onClick={() => submit('cancel')} disabled={!!busy || offline || cooling}>
       {busy === 'cancel' ? 'Cancelling…' : 'Cancel reservation'}
     </button>}
     <p className="hint">{ticket ? 'Find this ticket in My orders on this browser.' :

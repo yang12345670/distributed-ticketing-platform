@@ -2,7 +2,10 @@ local waiting, heartbeat, active, bucket, latency = unpack(KEYS)
 local token, limit, rate = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
 local t = redis.call('TIME')
 local now = t[1]*1000 + math.floor(t[2]/1000)
-local lease = now + 20000
+local duration = tonumber(ARGV[4])
+local lease = now + duration
+local maxInterval = math.max(math.min(30000, math.floor(duration*0.6)), math.floor(duration/2))
+local idleSeconds = math.max(90, math.ceil(duration/1000) + 30)
 
 -- Bound the cost of a poll after mass disconnects. Stale entries beyond
 -- this batch may temporarily overstate depth but can never be admitted.
@@ -20,9 +23,9 @@ local function live(key, member)
 end
 
 -- Spread renewal times as the room grows. At peak population the
--- 20-second admission lease retains at least 8 seconds of headroom.
+-- default admission lease retains at least 8 seconds of headroom.
 local function interval(n)
-    return math.min(12000, 5000 + math.floor(math.max(0, n - 1000) / 16))
+    return 5000 + math.floor((maxInterval - 5000)*math.min(1, math.max(0, n - 1000)/112000))
 end
 -- A renewal at capacity cannot advance the FIFO if the last sweep in
 -- this millisecond already removed all expired leases. Recheck capacity
@@ -86,7 +89,7 @@ if free > 0 and depth > 0 then
     redis.call('HSET', bucket, 'tokens', tokens, 'last', now)
 end
 -- Discard idle room state even if polling ceases altogether.
-for i = 1,4 do redis.call('EXPIRE', KEYS[i], 90) end
+for i = 1,4 do redis.call('EXPIRE', KEYS[i], idleSeconds) end
 
 if renewing then return {1, 0, depth, renewMs} end
 local rank = redis.call('ZRANK', waiting, token)
@@ -94,6 +97,9 @@ if not rank then return {1, 0, depth, renewMs} end
 local retry = math.min(4000, math.max(1000, math.ceil(1000*(rank+1)/rate)))
 -- When full, distant waiters can back off without delaying the front.
 if free <= 0 and rank >= 1000 then
-    retry = math.min(12000, math.max(retry, 1000 + rank))
+    -- Waiting heartbeats always expire in 45 seconds, regardless of the
+    -- active lease. Leave the front thousand on the normal polling path.
+    local step = math.max(1, math.floor(duration/20000))
+    retry = math.min(30000, maxInterval, math.max(retry, 1000 + step * rank))
 end
 return {0, rank+1, depth, retry}

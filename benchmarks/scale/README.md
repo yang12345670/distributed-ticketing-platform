@@ -75,12 +75,15 @@ go build -o bin/resload ./cmd/resload
 redis-server --bind 127.0.0.1 --port 16446 --save '' --appendonly no
 ```
 
+Use the [benchmark profile](../../docs/request-limits.md#local-load-tests) only for isolated loopback clients that simulate many users from one address. Keep the standard profile for public traffic.
+
 In a second shell export the following settings. The API processes and driver must use the same database and Redis instance.
 
 ```sh
 export MYSQL_DSN='ticket:ticket@tcp(127.0.0.1:13326)/scale_load'
 export REDIS_ADDR=127.0.0.1:16446 KAFKA_ADDR=127.0.0.1:19106
 export KAFKA_TOPIC=benchmark.scale HOLD_SECONDS=300
+export RATE_LIMIT_PROFILE=benchmark
 export QUEUE_MAX_ACTIVE=160000 QUEUE_RATE=12000
 export RESERVATION_BATCH_MS=6 MYSQL_POOL_SIZE=12 METRICS_ENABLED=1
 ```

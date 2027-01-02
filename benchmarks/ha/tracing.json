@@ -1,0 +1,38 @@
+{
+  "service": "soundstage",
+  "httpTraces": 7,
+  "operations": [
+    [
+      "POST /api/session"
+    ],
+    [
+      "GET /api/event"
+    ],
+    [
+      "GET /api/queue",
+      "redis.queue"
+    ],
+    [
+      "POST /api/orders",
+      "redis.admission",
+      "booking.reserve",
+      "kafka.publish",
+      "kafka.project"
+    ],
+    [
+      "POST /api/orders/{id}/cancel",
+      "booking.cancelled",
+      "kafka.publish",
+      "kafka.project"
+    ],
+    [
+      "GET /api/orders"
+    ],
+    [
+      "GET /api/event"
+    ]
+  ],
+  "incomingParentChecked": true,
+  "privateValuesFound": false,
+  "seatReleased": true
+}

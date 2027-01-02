@@ -29,7 +29,7 @@ docker compose -p soundstage-cluster -f compose.yaml -f compose.cluster.yaml dow
 - The [proxy settings](nginx/gateway.inc) allow up to 50,000 requests per persistent connection. Each worker keeps up to 1,024 idle upstream connections for reuse. The connection timeout is one second, with ten-second send and fifteen-second read timeouts.
 - A connection error or timeout can trigger a retry on a different peer, up to three attempts within a three-second retry window. Nginx does not replay a POST after sending it upstream. If an API process dies during a write, a client can still lose the response. Check order history and reuse the same idempotency key when retrying a reservation.
 - A request carrying an `X-Request-ID` header opts into route tracing. Nginx returns its own generated ID and logs that ID, upstream address and response status inside the gateway. The trace excludes the client-supplied ID, session token and request body.
-- The cluster sets `RESERVATION_BATCH_MS=6` to group up to 32 holds per transaction. Set the window to 0 to disable grouping. The cluster default `MYSQL_POOL_SIZE` of 12 applies to **each** Go process. Allow capacity for up to 36 application connections plus administration and other clients. Check the database connection budget before scaling further.
+- The cluster sets `RESERVATION_BATCH_MS=6` to group up to 96 holds per transaction. The cluster also pipelines up to 64 independent Redis commands over a 500 µs window. Set `RESERVATION_BATCH_MS` or `REDIS_BATCH_US` to 0 to disable the corresponding optimization. The cluster default `MYSQL_POOL_SIZE` of 12 applies to **each** Go process. Allow capacity for up to 36 application connections plus administration and other clients. Check the database connection budget before scaling further.
 - This setup tolerates the loss of an API replica. The single gateway, MySQL, Redis and Kafka broker still have separate failure modes. Kafka outages can delay ticket issuance even when the health check succeeds.
 
 ## Verify a reservation across replicas
@@ -48,12 +48,14 @@ The JSON report uses Compose replica numbers. Timings start before the kill comm
 
 ## Native benchmark gateway
 
+Use the [benchmark profile](../docs/request-limits.md#local-load-tests) only for isolated loopback clients that simulate many users from one address. Keep the standard profile for public traffic.
+
 The [native configuration](nginx/native.conf) uses the same proxy rules with three fixed loopback upstreams. Use the [200,000-session protocol](../benchmarks/scale/README.md) to prepare an empty, dedicated MySQL database ending in `_load`, a fresh Redis instance, a new Kafka topic, and the Go binaries. Export the same service addresses and queue settings to all replicas and the load client. Use the following commands in separate terminals in place of the single server.
 
 ```sh
-HTTP_ADDR=127.0.0.1:18191 METRICS_ENABLED=1 bin/server
-HTTP_ADDR=127.0.0.1:18192 METRICS_ENABLED=1 bin/server
-HTTP_ADDR=127.0.0.1:18193 METRICS_ENABLED=1 bin/server
+HTTP_ADDR=127.0.0.1:18191 METRICS_ENABLED=1 RATE_LIMIT_PROFILE=benchmark bin/server
+HTTP_ADDR=127.0.0.1:18192 METRICS_ENABLED=1 RATE_LIMIT_PROFILE=benchmark bin/server
+HTTP_ADDR=127.0.0.1:18193 METRICS_ENABLED=1 RATE_LIMIT_PROFILE=benchmark bin/server
 ```
 
 From the repository root, run the following in another terminal with Nginx installed. The temporary prefix keeps the PID file and temporary directories separate from any existing Nginx installation.
@@ -75,3 +77,8 @@ nginx -e stderr -p "$prefix/" -c "$config" -s quit
 ```
 
 Stop the three benchmark servers in their own terminals. Start each new workload with separate disposable data.
+
+
+## Resource usage
+
+The cluster overlay limits the local broker heap to 256 MiB by default. Set `KAFKA_HEAP_OPTS` to override the JVM options. The heap limit excludes the operating system page cache. On small Docker VMs, run the isolated load, browser and recovery tests sequentially or place them on separate runners. Each script starts its own database, Redis instance and broker.

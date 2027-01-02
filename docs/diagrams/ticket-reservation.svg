@@ -132,7 +132,7 @@
     <rect width="385" height="96" rx="9" fill="#fff6ec" stroke="#ebd6bc"/>
     <text x="17" y="27" class="noteTitle">Rejected attempts</text>
     <text x="17" y="53" class="note">403 if the admission lease is missing or stale.</text>
-    <text x="17" y="76" class="note">409 if another buyer wins the seat.</text>
+    <text x="17" y="76" class="note">409 on conflict, 429 on a rate limit.</text>
   </g>
   <g transform="translate(0 624)">
     <text class="msg" x="504" y="-7">Insert hold, claim free seat and append event</text>
@@ -168,7 +168,7 @@
     <path d="M315 0H693" class="request"/>
   </g>
   <g transform="translate(0 889)">
-    <text class="msg" x="504" y="-7">Commit payment and outbox event together</text>
+    <text class="msg" x="504" y="-7">Commit receipt, order and outbox event</text>
     <path d="M315 0H693" class="request"/>
   </g>
   <g transform="translate(0 923)">

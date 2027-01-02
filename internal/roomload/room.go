@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -45,6 +46,39 @@ type timing struct {
 	P50us, P95us, P99us, MaxUs int64
 }
 
+// Retain the exact microsecond distribution without growing a slice for
+// each of the millions of heartbeats during long runs.
+type distribution struct {
+	count int
+	bins  map[int64]int
+}
+
+func (d *distribution) add(us int64) {
+	if d.bins == nil {
+		d.bins = make(map[int64]int)
+	}
+	d.count++
+	d.bins[us]++
+}
+
+func (d distribution) summary() timing {
+	if d.count == 0 {
+		return timing{}
+	}
+	keys := slices.Sorted(maps.Keys(d.bins))
+	pct := func(p int) int64 {
+		need := (d.count*p + 99) / 100
+		for _, us := range keys {
+			need -= d.bins[us]
+			if need <= 0 {
+				return us
+			}
+		}
+		panic("inconsistent histogram")
+	}
+	return timing{d.count, pct(50), pct(95), pct(99), keys[len(keys)-1]}
+}
+
 func summarize(d []int64) timing {
 	if len(d) == 0 {
 		return timing{}
@@ -64,20 +98,21 @@ return {redis.call('ZCARD',KEYS[1]),redis.call('ZCARD',KEYS[2]),
  redis.call('ZCOUNT',KEYS[3],boundary,'+inf'),tonumber(redis.call('HGET',KEYS[4],'sequence') or 0)}
 `)
 
-type snapshot struct {
+// Snapshot samples one atomic view of the waiting room on the Redis clock.
+type Snapshot struct {
 	ElapsedMS                                                      int64
 	Waiting, Heartbeats, LiveWaiting, Active, LiveActive, Sequence int64
 }
 
-func inspect(r *redis.Client, start time.Time) snapshot {
+func inspect(r *redis.Client, start time.Time) Snapshot {
 	const p = "ticket:queue:{room}:"
 	v, err := audit.Run(context.Background(), r, []string{p + "waiting", p + "heartbeat", p + "active", p + "bucket"}).Int64Slice()
 	if err != nil {
 		log.Fatal(err)
 	}
-	return snapshot{time.Since(start).Milliseconds(), v[0], v[1], v[2], v[3], v[4], v[5]}
+	return Snapshot{time.Since(start).Milliseconds(), v[0], v[1], v[2], v[3], v[4], v[5]}
 }
-func (s snapshot) valid(target int64, maxActive int64) bool {
+func (s Snapshot) valid(target int64, maxActive int64) bool {
 	return s.Sequence == target && s.Active <= maxActive && s.Active > 0 && s.Active == s.LiveActive &&
 		s.Waiting == s.Heartbeats && s.Heartbeats == s.LiveWaiting && s.LiveWaiting+s.LiveActive == target
 }
@@ -90,7 +125,7 @@ type Report struct {
 	SteadyRPS                                             float64
 	MinSteadyPollsPerUser, Errors                         int
 	FirstError                                            string `json:",omitempty"`
-	Samples                                               []snapshot
+	Samples                                               []Snapshot
 	Pass                                                  bool
 }
 
@@ -204,7 +239,7 @@ func Run(cfg Config, ready chan<- []string) Report {
 		users[i].due = start.Add(ramp * time.Duration(i) / time.Duration(n))
 		pending[i] = &users[i]
 	}
-	var joins, renewals, steady, lag []int64
+	var joins, renewals, steady, lag distribution
 	var begin, end, nextSample time.Time
 	sample := func() {
 		s := inspect(r, begin)
@@ -251,17 +286,17 @@ func Run(cfg Config, ready chan<- []string) Report {
 			u := m.user
 			latency := m.ended.Sub(m.started).Microseconds()
 			if u.calls == 0 {
-				joins = append(joins, latency)
+				joins.add(latency)
 			} else {
-				renewals = append(renewals, latency)
+				renewals.add(latency)
 			}
 			if !begin.IsZero() && !m.started.Before(begin) && m.ended.Before(end) {
-				steady = append(steady, latency)
-				lag = append(lag, m.started.Sub(u.due).Microseconds())
+				steady.add(latency)
+				lag.add(m.started.Sub(u.due).Microseconds())
 				u.renewals++
 			}
 			st := m.status
-			if m.err == nil && (st.RetryMs <= 0 || st.RetryMs > 12000 || st.Admitted != (st.Position == 0) || st.Position < 0 || st.Position > st.Depth || st.Depth > n) {
+			if m.err == nil && (st.RetryMs <= 0 || st.RetryMs > 60000 || (!st.Admitted && st.RetryMs > 30000) || st.Admitted != (st.Position == 0) || st.Position < 0 || st.Position > st.Depth || st.Depth > n) {
 				m.err = fmt.Errorf("invalid queue response: %+v", st)
 			}
 			if m.err != nil {
@@ -276,7 +311,7 @@ func Run(cfg Config, ready chan<- []string) Report {
 			u.calls++
 			u.due = m.ended.Add(time.Duration(st.RetryMs) * time.Millisecond)
 			heap.Push(&pending, u)
-			if len(joins) == n && begin.IsZero() {
+			if joins.count == n && begin.IsZero() {
 				if ready != nil {
 					admitted := make([]string, 0, maxActive)
 					for _, user := range users {
@@ -296,14 +331,14 @@ func Run(cfg Config, ready chan<- []string) Report {
 	}
 	close(jobs)
 	sample()
-	result.MinSteadyPollsPerUser = len(steady)
+	result.MinSteadyPollsPerUser = steady.count
 	for i := range users {
 		result.MinSteadyPollsPerUser = min(result.MinSteadyPollsPerUser, users[i].renewals)
 	}
 	result.Pass = result.Pass && result.MinSteadyPollsPerUser > 0
 	result.HoldMS = hold.Milliseconds()
-	result.SteadyRPS = float64(len(steady)) / hold.Seconds()
-	result.Join, result.Renewal = summarize(joins), summarize(renewals)
-	result.SteadyPoll, result.SteadyScheduleLag = summarize(steady), summarize(lag)
+	result.SteadyRPS = float64(steady.count) / hold.Seconds()
+	result.Join, result.Renewal = joins.summary(), renewals.summary()
+	result.SteadyPoll, result.SteadyScheduleLag = steady.summary(), lag.summary()
 	return result
 }

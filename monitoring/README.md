@@ -1,6 +1,6 @@
 # Soundstage monitoring
 
-The optional dashboard tracks HTTP traffic, reservations, admission, ticket delivery and MySQL pool pressure across the three Go replicas. Prometheus discovers the addresses of the Compose service `app` every five seconds and scrapes each replica directly. Nginx keeps `/metrics` off the public booking route.
+The optional dashboard tracks HTTP traffic, reservations, admission, request limits, reconciliation, ticket delivery and MySQL pool pressure across the three Go replicas. Prometheus discovers the addresses of the Compose service `app` every five seconds and scrapes each replica directly. Nginx keeps `/metrics` off the public booking route.
 
 ## Start the local dashboard
 
@@ -26,14 +26,26 @@ This local Docker check created and cancelled 432 holds through Nginx. All 96 se
 ## Read the panels
 
 - **Replicas up** counts successful scrapes. Compare it with the intended replica count. A stopped container disappears from DNS and can leave a gap in the timeline. A red collector row means at least one Go process could not read Redis or MySQL. Unavailable gauges are omitted.
-- **Successful holds** counts HTTP 200 responses to `POST /api/orders`, including idempotent replays. The outcome chart separates 409 conflicts, 403 admission failures and server errors. Rates use the previous 30 seconds. Check the database audit in the [benchmark report](../benchmarks/README.md) for unique orders.
-- **Reservation latency** estimates percentiles from successful server-side requests. The red line marks the 100 ms P95 target. The dashboard combines bucket rates across processes before estimating percentiles. These measurements exclude queue time and the network round trip. The load generator measures latency at the client.
+- **Successful holds** counts HTTP 200 responses to `POST /api/orders`, including idempotent replays. The outcome chart separates 409 conflicts, 403 admission failures, 429 throttles and server errors. Rates use the previous 30 seconds. Check the database audit in the [benchmark report](../benchmarks/README.md) for unique orders.
+- **Reservation latency** estimates percentiles from successful server-side requests. Compare P95 and P99 with the red 100 ms reference line. The dashboard combines bucket rates across processes before estimating percentiles. These measurements exclude queue time and the network round trip. The load generator measures latency at the client.
 - **Waiting room, overdue holds and pending events** use the maximum across replicas because each observes the same Redis and MySQL records. Adding these observations would count the same people or orders multiple times. Look at the oldest outstanding item alongside its count. A growing outbox age can explain delayed tickets even when payments succeed.
 - **MySQL pool utilization and waits** are per Go process. Sustained high utilization with rising wait time indicates pressure on that process's connection pool. Mean connection wait is blank when no calls had to wait.
+- **Request limit decisions** separates ordinary approvals from throttling, malformed addresses and Redis failures. The **Rate-limited requests** chart groups HTTP 429 responses by operation and quota scope. A new series needs two scrapes. The application labels contain no client IP address or session ID.
+- **Reconciliation findings** compares failed checks in the current and last completed sweeps. Progress uses the maximum across replicas because they share one checkpoint. Recent pending deliveries are counted separately during the grace period. Check worker health and page age before interpreting a zero.
+
+## Reconciliation alerts
+
+The [Prometheus alerts page](http://127.0.0.1:9090/alerts) shows three [local rules](prometheus/reconciliation.yml) evaluated every 10 seconds. External notifications require a separate Alertmanager configuration.
+
+| Alert | Trigger | Action |
+|---|---|---|
+| `TicketingReconciliationDiscrepancy` | At least one failed check in either sweep, grouped by category | Inspect the sampled order or seat keys in the application logs. Run a [strict audit](../internal/reconcile/README.md#run-a-strict-full-audit) after events drain. |
+| `TicketingReconciliationUnavailable` | No successful worker for one minute, including missing targets | Check scrape discovery, MySQL access and worker errors. |
+| `TicketingReconciliationStalled` | A healthy worker reports a checkpoint older than 90 seconds for 30 seconds | Check lock waits and the scan schedule. Adjust the 90-second threshold when using a long custom scan interval. |
 
 ## Verify the dashboard
 
-Use Node.js 24 or later. The first command checks panel layout and query definitions without any running services. The second reads the deployed dashboard, checks target discovery and metrics, and executes every distinct panel query. Both checks leave application data untouched.
+Use Node.js 24 or later. The first command checks the dashboard layout, query definitions and alert coverage offline. The second checks live targets, metrics, rule health and the deployed dashboard queries. The Prometheus image build uses `promtool` to validate configuration and run the [alert fixtures](prometheus/reconciliation.test.yml). Both checks leave application data untouched.
 
 ```sh
 node monitoring/verify.mjs --offline

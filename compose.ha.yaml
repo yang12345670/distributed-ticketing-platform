@@ -1,0 +1,211 @@
+# Use a dedicated project with compose.yaml, compose.cluster.yaml, then this file.
+# Only the existing Nginx gateway publishes a port.
+x-mysql: &member
+  image: mysql:8.4
+  environment:
+    MYSQL_ROOT_PASSWORD: local-group-admin
+    MYSQL_INITDB_SKIP_TZINFO: "1"
+  command:
+    - bash
+    - -ec
+    - |
+      # Keep a restarted node fenced until Group Replication is online.
+      if [ -d /var/lib/mysql/mysql ]; then set -- --super-read-only=ON; else set --; fi
+      exec docker-entrypoint.sh mysqld "$$@" \
+        --server-id=$${HOSTNAME##*-} --report-host=$$HOSTNAME \
+        --gtid-mode=ON --enforce-gtid-consistency=ON --log-replica-updates=ON \
+        --plugin-load-add=group_replication.so --loose-group-replication-start-on-boot=OFF \
+        --loose-group-replication-group-name=52f4024c-cfc2-4621-88d1-a9d9ed5cf6ae \
+        --loose-group-replication-local-address=$$HOSTNAME:33061 \
+        --loose-group-replication-group-seeds=mysql-1:33061,mysql-2:33061,mysql-3:33061 \
+        --loose-group-replication-communication-stack=XCOM \
+        --loose-group-replication-single-primary-mode=ON \
+        --loose-group-replication-unreachable-majority-timeout=10 \
+        --loose-group-replication-member-expel-timeout=1 \
+        --loose-group-replication-consistency=BEFORE_ON_PRIMARY_FAILOVER \
+        --innodb-buffer-pool-size=64M --max-connections=96
+  healthcheck:
+    test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysql -h127.0.0.1 -uroot -e 'SELECT 1'"]
+    interval: 3s
+    timeout: 3s
+    retries: 50
+
+x-redis: &cache
+  image: redis:7.4-alpine
+  command:
+    - sh
+    - -ec
+    - |
+      if [ ! -s /data/redis.conf ]; then
+        {
+          echo 'appendonly yes'
+          echo 'protected-mode no'
+          echo 'repl-diskless-sync-delay 0'
+          echo "replica-announce-ip $$HOSTNAME"
+          if [ "$$HOSTNAME" != redis-1 ]; then echo 'replicaof redis-1 6379'; fi
+        } > /data/redis.conf
+      fi
+      exec docker-entrypoint.sh redis-server /data/redis.conf
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 3s
+    timeout: 3s
+    retries: 30
+
+x-sentinel: &sentinel
+  image: redis:7.4-alpine
+  command:
+    - sh
+    - -ec
+    - |
+      if [ ! -s /data/sentinel.conf ]; then
+        cat > /data/sentinel.conf <<CONF
+      port 26379
+      protected-mode no
+      sentinel resolve-hostnames yes
+      sentinel announce-hostnames yes
+      sentinel announce-ip $$HOSTNAME
+      sentinel monitor soundstage redis-1 6379 2
+      sentinel down-after-milliseconds soundstage 3000
+      sentinel failover-timeout soundstage 15000
+      sentinel parallel-syncs soundstage 1
+      CONF
+      fi
+      exec docker-entrypoint.sh redis-server /data/sentinel.conf --sentinel
+  depends_on:
+    redis: {condition: service_healthy}
+    redis-2: {condition: service_healthy}
+    redis-3: {condition: service_healthy}
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -p 26379 SENTINEL CKQUORUM soundstage | grep -q '^OK'"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: YXL0z1AnQE289vBBpb39jA
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m"
+  KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseG1GC -XX:ActiveProcessorCount=2"
+x-kafka: &broker
+  image: apache/kafka:3.9.1
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+    interval: 5s
+    timeout: 3s
+    retries: 40
+
+services:
+  mysql: !override
+    <<: *member
+    hostname: mysql-1
+    networks:
+      default: {aliases: [mysql-1]}
+    volumes: [mysql-ha-1:/var/lib/mysql]
+  mysql-2:
+    <<: *member
+    hostname: mysql-2
+    volumes: [mysql-ha-2:/var/lib/mysql]
+  mysql-3:
+    <<: *member
+    hostname: mysql-3
+    volumes: [mysql-ha-3:/var/lib/mysql]
+  mysql-group:
+    build: ./deploy/ha
+    environment:
+      MYSQL_PWD: local-group-admin
+      MYSQL_BOOTSTRAP_MEMBER: ${MYSQL_BOOTSTRAP_MEMBER:-}
+    depends_on:
+      mysql: {condition: service_healthy}
+      mysql-2: {condition: service_healthy}
+      mysql-3: {condition: service_healthy}
+  redis: !override
+    <<: *cache
+    hostname: redis-1
+    networks:
+      default: {aliases: [redis-1]}
+    volumes: [redis-ha-1:/data]
+  redis-2:
+    <<: *cache
+    hostname: redis-2
+    volumes: [redis-ha-2:/data]
+  redis-3:
+    <<: *cache
+    hostname: redis-3
+    volumes: [redis-ha-3:/data]
+  sentinel-1:
+    <<: *sentinel
+    hostname: sentinel-1
+    volumes: [sentinel-1:/data]
+  sentinel-2:
+    <<: *sentinel
+    hostname: sentinel-2
+    volumes: [sentinel-2:/data]
+  sentinel-3:
+    <<: *sentinel
+    hostname: sentinel-3
+    volumes: [sentinel-3:/data]
+  kafka: !override
+    <<: *broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+    volumes: [kafka-ha-1:/var/lib/kafka/data]
+  kafka-2:
+    <<: *broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+    volumes: [kafka-ha-2:/var/lib/kafka/data]
+  kafka-3:
+    <<: *broker
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+    volumes: [kafka-ha-3:/var/lib/kafka/data]
+  app:
+    environment:
+      MYSQL_GROUP_MEMBERS: mysql-1:3306,mysql-2:3306,mysql-3:3306
+      REDIS_SENTINELS: sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+      REDIS_MASTER_NAME: soundstage
+      KAFKA_ADDR: kafka:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_REPLICATION_FACTOR: 3
+    depends_on:
+      mysql-group: {condition: service_completed_successfully}
+      sentinel-1: {condition: service_healthy}
+      sentinel-2: {condition: service_healthy}
+      sentinel-3: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+
+volumes:
+  mysql-ha-1:
+  mysql-ha-2:
+  mysql-ha-3:
+  redis-ha-1:
+  redis-ha-2:
+  redis-ha-3:
+  sentinel-1:
+  sentinel-2:
+  sentinel-3:
+  kafka-ha-1:
+  kafka-ha-2:
+  kafka-ha-3:

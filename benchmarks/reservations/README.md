@@ -14,6 +14,8 @@ In a separate terminal start an ephemeral Redis instance on an unused loopback p
 redis-server --bind 127.0.0.1 --port 16410 --save '' --appendonly no
 ```
 
+Use the [benchmark profile](../../docs/request-limits.md#local-load-tests) only for isolated loopback clients that simulate many users from one address. Keep the standard profile for public traffic.
+
 From the repository root, build the binaries, select the isolated services, and launch the server. Export the same environment in the client terminal. Ensure the advertised Kafka address is reachable. Let the app initialize and join its consumer group before sending traffic.
 
 ```sh
@@ -23,6 +25,7 @@ go build -o bin/resload ./cmd/resload
 export MYSQL_DSN='ticket:ticket@tcp(127.0.0.1:13326)/mixed_load'
 export REDIS_ADDR=127.0.0.1:16410 KAFKA_ADDR=127.0.0.1:19106
 export KAFKA_TOPIC=benchmark.mixed HTTP_ADDR=127.0.0.1:18190
+export RATE_LIMIT_PROFILE=benchmark
 export QUEUE_MAX_ACTIVE=65000 QUEUE_RATE=6000 HOLD_SECONDS=300
 bin/server
 ```

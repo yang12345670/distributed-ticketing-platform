@@ -32,6 +32,7 @@ type Queue struct {
 	keys          []string
 	maxActive     int
 	ratePerSecond int
+	leaseMS       int64
 }
 
 // Status reports the number of clients waiting, excluding admitted clients.
@@ -61,6 +62,7 @@ func NewWithLimits(client *redis.Client, maxActive, ratePerSecond int) *Queue {
 		client:        client,
 		maxActive:     maxActive,
 		ratePerSecond: ratePerSecond,
+		leaseMS:       20000,
 		keys: []string{
 			waitingKey:   prefix + "waiting",
 			heartbeatKey: prefix + "heartbeat",
@@ -71,18 +73,28 @@ func NewWithLimits(client *redis.Client, maxActive, ratePerSecond int) *Queue {
 	}
 }
 
+// SetLease sets the admission lifetime before the first request. Every
+// replica must agree. Idle keys always outlive the longest lease.
+func (q *Queue) SetLease(d time.Duration) error {
+	if d < 20*time.Second || d > 120*time.Second {
+		return errors.New("QUEUE_LEASE_SECONDS must be between 20 and 120")
+	}
+	q.leaseMS = d.Milliseconds()
+	return nil
+}
+
 //go:embed poll.lua
 var pollLua string
 
 var poll = redis.NewScript(pollLua)
 
 // Poll joins the FIFO or renews an existing lease. A waiter can miss up to
-// 45 seconds of heartbeats. An admission lasts 20 seconds from issue or renewal.
+// 45 seconds of heartbeats. By default admission lasts 20 seconds from issue or renewal.
 func (q *Queue) Poll(ctx context.Context, token string) (Status, error) {
 	if token == "" {
 		return Status{}, errors.New("missing queue token")
 	}
-	v, err := poll.Run(ctx, q.client, q.keys, token, q.maxActive, q.ratePerSecond).Int64Slice()
+	v, err := poll.Run(ctx, q.client, q.keys, token, q.maxActive, q.ratePerSecond, q.leaseMS).Int64Slice()
 	if err != nil {
 		return Status{}, err
 	}

@@ -6,6 +6,8 @@ This client models independent users of the production waiting room over HTTP. E
 
 ## Reproduce
 
+Use the [benchmark profile](../../docs/request-limits.md#local-load-tests) only for isolated loopback clients that simulate many users from one address. Keep the standard profile for public traffic.
+
 Use a dedicated local stack with the server's normal MySQL and Kafka settings. Start a separate Redis instance and point the server at it. Run each command in its own terminal from the repository root.
 
 ```sh
@@ -14,7 +16,7 @@ redis-server --port 16390 --bind 127.0.0.1 --save '' --appendonly no
 
 ```sh
 HTTP_ADDR=127.0.0.1:18191 REDIS_ADDR=127.0.0.1:16390 \
-  QUEUE_MAX_ACTIVE=100 QUEUE_RATE=20 go run ./cmd/server
+  RATE_LIMIT_PROFILE=benchmark QUEUE_MAX_ACTIVE=100 QUEUE_RATE=20 go run ./cmd/server
 ```
 
 ```sh

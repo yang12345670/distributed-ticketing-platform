@@ -43,6 +43,7 @@ func owner(t *testing.T, s *Store) string {
 		for _, stmt := range []string{
 			"UPDATE seats SET order_id=NULL WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
 			"DELETE FROM outbox WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
+			"DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
 			"DELETE FROM orders WHERE owner=?",
 		} {
 			if _, err := s.DB.Exec(stmt, id); err != nil {

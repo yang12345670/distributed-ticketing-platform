@@ -323,3 +323,27 @@ func TestAdaptivePollAndPopulation(t *testing.T) {
 		t.Fatalf("population = %d waiting, %d active, %v", wait, live, err)
 	}
 }
+
+func TestLongLease(t *testing.T) {
+	q := room(t, 100, 20)
+	if q.SetLease(19*time.Second) == nil || q.SetLease(121*time.Second) == nil {
+		t.Fatal("accepted an invalid lease")
+	}
+	if err := q.SetLease(120 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	now, err := q.client.Time(t.Context()).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := mustPoll(t, q, "customer"); !s.Admitted || s.RetryMs != 5000 {
+		t.Fatal(s)
+	}
+	until, err := q.client.ZScore(t.Context(), q.keys[activeKey], "customer").Result()
+	if err != nil || int64(until) < now.Add(2*time.Minute).UnixMilli() {
+		t.Fatal("short lease", until, err)
+	}
+	if idle, err := q.client.TTL(t.Context(), q.keys[activeKey]).Result(); err != nil || idle <= 2*time.Minute {
+		t.Fatal("idle timeout shorter than the lease", idle, err)
+	}
+}

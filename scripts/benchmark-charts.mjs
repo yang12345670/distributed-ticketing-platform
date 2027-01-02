@@ -167,3 +167,88 @@ comparison('expiry-comparison', `Expiry of ${number(Orders)} abandoned holds`,
     { label: 'Final release lag', hint: 'From the last hold deadline',
       values: expiry.map(r => r.LastDeadlineToReleaseMS), format: n => `${number(n, 1)} ms` },
   ])
+
+// Match both first runs and both repeats on the fresh-seat workload.
+const fresh = [readScale('after'), readScale('repeat'), ...['burst', 'burst-repeat'].map(name =>
+  JSON.parse(readFileSync(new URL(`endurance/${name}.json`, root), 'utf8')))]
+for (const r of fresh) {
+  assert.ok(r.Valid && r.Created === 156000 && r.Seconds === 30 && r.Room.Users === 200000)
+}
+comparison('burst-comparison', 'Reservation latency on three replicas',
+  '200,000 sessions  ·  5,200 attempts/s  ·  156,000 distinct holds per run', [
+    { label: 'HTTP P99 · first run', hint: 'Target below 100 ms', target: 100,
+      values: [fresh[0].P99ms, fresh[2].P99ms], format: milliseconds },
+    { label: 'HTTP P99 · repeat', hint: 'Target below 100 ms', target: 100,
+      values: [fresh[1].P99ms, fresh[3].P99ms], format: milliseconds },
+    { label: 'Lowest one-second count', hint: 'Across each pair of runs', target: 5000,
+      values: [0, 2].map(i => Math.min(...fresh[i].CompletedPerSecond, ...fresh[i+1].CompletedPerSecond)) },
+  ])
+
+// Both direct HTTP profiles reuse inventory through the normal expiry worker.
+const trials = ['before', 'after'].map(name =>
+  JSON.parse(readFileSync(new URL(`endurance/${name}.json`, root), 'utf8')))
+const [pilot, sustained] = trials
+for (const r of trials) {
+  assert.ok(r.Valid && r.Population === 200000 && r.Rate === 5100 && r.HoldSeconds === 8)
+}
+assert.equal(pilot.Seconds, sustained.Seconds)
+assert.equal(sustained.Windows.length, 30)
+assert.equal(sustained.Seconds, 1800)
+comparison('endurance-comparison', '200,000 sessions with rotating holds',
+  `Direct HTTP  ·  ${number(sustained.Rate)} attempts/s  ·  ${sustained.Seconds / 60} minutes per run`, [
+    { label: 'Successful holds per second', hint: 'Target ≥ 5,000', target: 5000,
+      values: trials.map(r => r.CreatedRPS), format: n => number(n, 2) },
+    { label: 'Reservation P95', hint: 'From HTTP request to response',
+      values: trials.map(r => r.P95ms), format: milliseconds },
+    { label: 'Reservation P99', hint: 'Target below 100 ms', target: 100,
+      values: trials.map(r => r.P99ms), format: milliseconds },
+    { label: 'Scheduled P99', hint: 'Includes client dispatch delay', target: 100,
+      values: trials.map(r => r.ScheduledP99ms), format: milliseconds },
+    { label: 'Minutes above the limit', hint: 'HTTP P99 of 100 ms or more',
+      values: trials.map(r => r.Windows.filter(w => w.P99ms >= 100).length), format: n => `${n} of 30` },
+  ])
+
+function enduranceTimeline(r) {
+  const rates = r.Windows.map(w => w.CompletedRPS)
+  const latencies = r.Windows.map(w => w.P99ms)
+  const slowest = Math.max(...latencies)
+  const lowest = Math.min(...rates)
+  const target = '#93531a'
+  const x = i => +(94 + i * 724 / (r.Windows.length - 1)).toFixed(2)
+  const labels = [0, 4, 9, 14, 19, 24, 29]
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="864" height="534" viewBox="0 0 864 534" role="img" aria-labelledby="title description">',
+    '<title id="title">Thirty minutes of reservation traffic</title>',
+    `<desc id="description">Each point covers one minute. The lowest completed rate was ${number(lowest, 2)} holds per second. The highest HTTP P99 was ${milliseconds(slowest)}.</desc>`,
+    `<rect x="0.5" y="0.5" width="863" height="533" rx="14" fill="#f9fbfc" stroke="${grid}"/>`,
+    '<g font-family="Arial, Helvetica, sans-serif" style="font-variant-numeric:tabular-nums">',
+    text(28, 40, 'Thirty minutes of reservation traffic', 25, ink, 700),
+    `<path d="M712 33h36" fill="none" stroke="${target}" stroke-width="2.5" stroke-dasharray="6 4"/>`,
+    text(758, 39, 'Target', 18, target, 600),
+    rect(28, 59, 808, 1, grid),
+  ]
+  function plot(top, title, summary, values, ticks, goal, color) {
+    const y = v => +(top + 131 * (ticks.at(-1) - v) / (ticks.at(-1) - ticks[0])).toFixed(2)
+    svg.push(text(28, top - 26, title, 19, ink, 700), text(836, top - 26, summary, 18, color, 700, 'end'))
+    for (const v of ticks) {
+      const style = v === goal ? `stroke="${target}" stroke-width="2" stroke-dasharray="6 4"` : `stroke="${grid}"`
+      svg.push(`<path d="M94 ${y(v)}h724" ${style}/>`, text(78, y(v) + 5, number(v), 15, v === goal ? target : muted, 500, 'end'))
+    }
+    const pts = values.map((v, i) => {
+      assert.ok(v >= ticks[0] && v <= ticks.at(-1), 'Adjust plot bounds to include all observations')
+      return `${x(i)},${y(v)}`
+    })
+    svg.push(`<polyline fill="none" points="${pts.join(' ')}" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`)
+    values.forEach((v, i) => svg.push(`<circle cx="${x(i)}" cy="${y(v)}" r="3.8" fill="${color}" stroke="#fff" stroke-width="1.1"><title>Minute ${i + 1} · ${number(v, 3)}</title></circle>`))
+    labels.forEach(i => svg.push(text(x(i), top + 157, i + 1, 15, muted, 500, 'middle')))
+  }
+  const step = Math.max(50, Math.ceil((Math.max(...rates) - 5000) / 75) * 25, Math.ceil((5000 - lowest) / 25) * 25)
+  const ticks = [-1, 0, 1, 2, 3].map(i => 5000 + step * i)
+  plot(117, 'Completed holds per second', `Minimum  ${number(lowest, 2)}`, rates, ticks, 5000, after)
+  const cap = Math.max(125, Math.ceil(slowest / 25) * 25)
+  plot(327, 'HTTP P99 in milliseconds', `Maximum  ${milliseconds(slowest)}`, latencies,
+    cap === 125 ? [0, 25, 50, 75, 100, 125] : [0, 50, 100, cap], 100, before)
+  svg.push(text(456, 514, 'Minute', 16, muted, 600, 'middle'), '</g>', '</svg>', '')
+  writeFileSync(new URL('endurance-timeline.svg', charts), svg.join('\n'))
+}
+enduranceTimeline(sustained)

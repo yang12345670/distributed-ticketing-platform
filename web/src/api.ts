@@ -28,7 +28,7 @@ export interface Order {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly retryAfterMs = 1000) {
     super(message)
   }
 }
@@ -44,7 +44,9 @@ async function request<T>(path: string, token?: string, method = 'GET', body?: o
   })
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, error?.error || 'Request failed. Please try again later.')
+    const seconds = Number(response.headers.get('Retry-After'))
+    const retryAfterMs = Number.isInteger(seconds) && seconds > 0 && seconds <= 300 ? seconds * 1000 : 1000
+    throw new ApiError(response.status, error?.error || 'Request failed. Please try again later.', retryAfterMs)
   }
   return response.json()
 }

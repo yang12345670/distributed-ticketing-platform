@@ -174,8 +174,16 @@ func TestConcurrentBatchedReservations(t *testing.T) {
 	start := make(chan struct{})
 	for i := range buyers {
 		b := &buyers[i]
+		b.seat = fmt.Sprintf("T%03d", i)
+		_, err := s.DB.Exec("INSERT INTO seats(id) VALUES (?)", b.seat)
+		must(t, err)
+		t.Cleanup(func() {
+			_, err := s.DB.Exec("DELETE FROM seats WHERE id=?", b.seat)
+			if err != nil {
+				t.Error(err)
+			}
+		})
 		b.owner, b.key = owner(t, s), "one"
-		b.seat = fmt.Sprintf("%c%d", 'A'+i/12, i%12+1)
 		wg.Go(func() {
 			<-start
 			b.order, b.err = s.Reserve(t.Context(), b.owner, b.seat, b.key)

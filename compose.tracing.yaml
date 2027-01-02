@@ -1,0 +1,10 @@
+# Add to the single service or cluster stack for local distributed tracing.
+services:
+  app:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_TRACES_SAMPLER_ARG: "${TRACE_SAMPLE_RATIO:-0.05}"
+  jaeger:
+    image: jaegertracing/jaeger:2.11.0
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"

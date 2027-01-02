@@ -1,0 +1,16 @@
+{
+  "session": {
+    "admittedToValidation": 4,
+    "rejectionsToTriggerCooldown": 3,
+    "replicasObserved": 3
+  },
+  "ip": {
+    "admittedToValidation": 24,
+    "rejectionsToTriggerCooldown": 3,
+    "replicasObserved": 3
+  },
+  "cooldownSeconds": 15,
+  "otherSessionAllowed": true,
+  "historyAvailable": true,
+  "cooldownExpired": true
+}

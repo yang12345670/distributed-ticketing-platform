@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
-	"github.com/redis/go-redis/v9"
 	"ticketing/internal/booking"
 	"ticketing/internal/events"
 	"ticketing/internal/queue"
+	"ticketing/internal/telemetry"
 )
 
 func setting(name, fallback string) string {
@@ -47,7 +47,7 @@ func main() {
 	cfg.Timeout = 3 * time.Second
 	cfg.ReadTimeout = 8 * time.Second
 	cfg.WriteTimeout = 8 * time.Second
-	connector, err := mysql.NewConnector(cfg)
+	connector, err := mysqlConnector(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -57,10 +57,20 @@ func main() {
 	db.SetMaxOpenConns(poolSize)
 	db.SetMaxIdleConns(poolSize)
 	db.SetConnMaxLifetime(5 * time.Minute)
-	client := redis.NewClient(&redis.Options{Addr: setting("REDIS_ADDR", "127.0.0.1:6379"), Password: os.Getenv("REDIS_PASSWORD"), ContextTimeoutEnabled: true})
+	client := redisClient()
 	defer client.Close()
+	if raw := os.Getenv("REDIS_BATCH_US"); raw != "" && raw != "0" {
+		window := positive("REDIS_BATCH_US", 500)
+		if window > 2000 {
+			log.Fatal("REDIS_BATCH_US must be between 0 and 2000")
+		}
+		client.AddHook(&redisPipeline{client: client, window: time.Duration(window) * time.Microsecond})
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) == 2 && os.Args[1] == "reconcile" {
+		os.Exit(runFullReconciliation(ctx, db))
+	}
 	key, err := booking.Init(ctx, db)
 	if err != nil {
 		log.Fatal("database initialization: ", err)
@@ -74,14 +84,35 @@ func main() {
 		store.BatchWindow = time.Duration(ms) * time.Millisecond
 	}
 	room := queue.NewWithLimits(client, positive("QUEUE_MAX_ACTIVE", 100), positive("QUEUE_RATE", 20))
-	app := &api{store: store, room: room, key: key}
+	if lease := positive("QUEUE_LEASE_SECONDS", 20); lease != 20 {
+		if err := room.SetLease(time.Duration(lease) * time.Second); err != nil {
+			log.Fatal(err)
+		}
+	}
+	app := &api{store: store, room: room, key: key, limits: newRequestLimits(client, key)}
 	handler := app.handler(setting("WEB_DIST", "web/dist"))
+	provider, err := telemetry.Configure(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if provider != nil {
+		handler = traceAPI(handler)
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := provider.Shutdown(flush); err != nil {
+				slog.Warn("flush traces", "error", err)
+			}
+		}()
+	}
+	var workers sync.WaitGroup
+	audit := startReconciliation(ctx, db, &workers)
 	if os.Getenv("METRICS_ENABLED") == "1" {
-		handler = instrument(handler, stateCollector{db, room})
+		handler = instrument(handler, stateCollector{db, room}, app.limits, audit)
 	}
 	srv := &http.Server{Addr: setting("HTTP_ADDR", "127.0.0.1:8080"), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
-	var workers sync.WaitGroup
+
 	workers.Go(func() { events.Run(ctx, db, setting("KAFKA_ADDR", "127.0.0.1:9092")) })
 	workers.Go(func() {
 		for ctx.Err() == nil {

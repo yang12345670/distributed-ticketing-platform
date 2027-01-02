@@ -10,9 +10,10 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"ticketing/internal/events"
+	"ticketing/internal/telemetry"
 )
 
-const maxClaims = 32
+const maxClaims = 96
 
 type claimRequest struct {
 	id, owner, seat, request string
@@ -104,11 +105,15 @@ func (s *Store) claimMany(ctx context.Context, items []claimRequest) (map[string
 		return nil, err
 	}
 	defer tx.Rollback()
+	parents := make(map[string]string)
 	ids := make([]any, 0, len(items))
 	values := make([]any, 0, len(items)*6)
 	for _, v := range items {
 		values = append(values, v.id, v.owner, v.request, v.seat, Price, s.HoldTTL.Microseconds())
 		ids = append(ids, v.id)
+		if p := telemetry.Parent(v.ctx); p != "" {
+			parents[v.id] = p
+		}
 	}
 	const tuple = "(?,?,?,?,'held',?,1,TIMESTAMPADD(MICROSECOND,?,UTC_TIMESTAMP(6)),UTC_TIMESTAMP(6)),"
 	_, err = tx.ExecContext(ctx, `INSERT INTO orders(id,owner,request_id,seat_id,status,price,version,expires_at,created_at) VALUES `+
@@ -142,7 +147,9 @@ func (s *Store) claimMany(ctx context.Context, items []claimRequest) (map[string
 			return nil, err
 		}
 		results[o.ID] = o
-		batch = append(batch, o.event())
+		e := o.event()
+		e.Traceparent = parents[o.ID]
+		batch = append(batch, e)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

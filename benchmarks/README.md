@@ -1,6 +1,6 @@
 # Soundstage load test report
 
-For the current three-replica results, see [200,000 sessions, 5,000 TPS and hold expiration](scale/README.md). The single-instance measurements below describe the earlier 100,000-session milestone at `20a1a4a`.
+See the [30-minute endurance test](endurance/README.md) for rotating reservations, the [HA drill](../deploy/ha/README.md) for data-service failover and the [CI workflow](../.github/workflows/verify.yml) for the shorter regression workload. For the earlier three-replica results, see [200,000 sessions, 5,000 TPS and hold expiration](scale/README.md). The single-instance measurements below describe the earlier 100,000-session milestone at `20a1a4a`.
 
 ## Earlier single-instance results
 

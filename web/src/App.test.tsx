@@ -21,6 +21,7 @@ function backend() {
     keys: [] as string[],
     polls: 0,
     reserveError: 0,
+    queueLimited: false,
     losePaymentResponse: false,
     authorizations: [] as string[],
   }
@@ -38,11 +39,13 @@ function backend() {
     if (authorization !== 'Bearer user') return Response.json({error:'Invalid session'}, {status: 401})
     if (url === '/api/queue') {
       db.polls++
+      if (db.queueLimited) return Response.json({error:'Queue busy'}, {status:429, headers:{'Retry-After':'5'}})
       return Response.json(db.queue)
     }
     if (url === '/api/orders') {
       if (options.method === 'GET') return Response.json(db.orders)
       db.keys.push(headers.get('Idempotency-Key') || '')
+      if (db.reserveError === 429) return Response.json({error:'Please wait 3s'}, {status:429, headers:{'Retry-After':'3'}})
       if (db.reserveError === 503) throw new TypeError('network failure')
       if (db.reserveError) return Response.json({error:'Seat unavailable'}, {status: db.reserveError})
       const order = { ...held(), ...JSON.parse(String(options.body)) }
@@ -202,4 +205,40 @@ test('multi-letter venue rows keep the row and seat number separate', async () =
   expect(button('Row AB, Seat 12, Sold')).toBeDisabled()
   fireEvent.click(choice)
   expect(screen.getByText('Row ABC, Seat 9')).toBeVisible()
+})
+
+test('honors the read cooldown even on focus and manual refresh', async () => {
+  vi.useFakeTimers()
+  const db = backend()
+  db.queueLimited = true
+  await act(async () => { render(<App/>) })
+  expect(screen.getByText('Queue busy')).toBeVisible()
+  db.queueLimited = false
+  refresh()
+  fireEvent.click(button('Retry'))
+  await act(() => vi.advanceTimersByTimeAsync(4999))
+  expect(db.polls).toBe(1)
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(db.polls).toBe(2)
+  expect(button('Row A, Seat 1, Available')).toBeEnabled()
+})
+
+test('preserves selection and key through a write cooldown without replaying a POST', async () => {
+  vi.useFakeTimers()
+  const db = backend()
+  db.reserveError = 429
+  await act(async () => { render(<App/>) })
+  fireEvent.click(button('Row A, Seat 1, Available'))
+  await act(async () => { fireEvent.click(button('Hold seat')) })
+  expect(screen.getByText('Please wait 3s')).toBeVisible()
+  expect(button('Row A, Seat 1, Selected')).toBeVisible()
+  db.reserveError = 0
+  await act(() => vi.advanceTimersByTimeAsync(2999))
+  expect(button('Please wait…')).toBeDisabled()
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(button('Hold seat')).toBeEnabled()
+  expect(db.keys).toHaveLength(1)
+  await act(async () => { fireEvent.click(button('Hold seat')) })
+  expect(db.keys).toEqual([db.keys[0], db.keys[0]])
+  expect(screen.getByText('Checkout')).toBeVisible()
 })

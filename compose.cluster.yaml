@@ -1,11 +1,17 @@
 # Apply after compose.yaml. Only Nginx publishes an application port.
 services:
+  kafka:
+    environment:
+      # Leave room for the optional monitoring stack on a local Docker VM.
+      KAFKA_HEAP_OPTS: "${KAFKA_HEAP_OPTS:--Xms128m -Xmx256m}"
   app:
     ports: !reset []
     deploy:
       replicas: 3
     environment:
       METRICS_ENABLED: "1"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}"
+      REDIS_BATCH_US: "${REDIS_BATCH_US:-500}"
       MYSQL_POOL_SIZE: "${MYSQL_POOL_SIZE:-12}"
       RESERVATION_BATCH_MS: "${RESERVATION_BATCH_MS:-6}"
   gateway:

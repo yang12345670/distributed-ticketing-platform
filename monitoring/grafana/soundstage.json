@@ -1,10 +1,10 @@
 {
   "uid": "soundstage",
   "title": "Soundstage",
-  "description": "Ticket reservations, waiting room, recovery and replica health. Rates and percentiles use a 30-second window.",
+  "description": "Ticket reservations, admission, request limits, reconciliation and replica health. Rates and percentiles use a 30-second window.",
   "tags": ["ticketing", "soundstage"],
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "editable": false,
   "timezone": "browser",
   "refresh": "5s",
@@ -216,7 +216,7 @@
     {
       "id": 7,
       "title": "Reservation outcomes",
-      "description": "Successful POST /api/orders responses per second over 30 seconds, including idempotent replays. Conflicts are excluded.",
+      "description": "POST /api/orders responses by outcome over the last 30 seconds. Held responses include idempotent replays.",
       "type": "timeseries",
       "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
       "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
@@ -249,6 +249,14 @@
           "refId": "D",
           "expr": "sum (rate(ticketing_http_requests_total{job=\"ticketing\",route=\"/api/orders\",method=\"POST\",code=~\"5..\"}[30s])) or (0 * max(up{job=\"ticketing\"} == 1))",
           "legendFormat": "Server error · 5xx",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "E",
+          "expr": "sum (rate(ticketing_http_requests_total{job=\"ticketing\",route=\"/api/orders\",method=\"POST\",code=\"429\"}[30s])) or (0 * max(up{job=\"ticketing\"} == 1))",
+          "legendFormat": "Limited · 429",
           "instant": false,
           "range": true,
           "editorMode": "code"
@@ -285,6 +293,10 @@
           {
             "matcher": {"id": "byFrameRefID", "options": "D"},
             "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#FF7F91"}}]
+          },
+          {
+            "matcher": {"id": "byFrameRefID", "options": "E"},
+            "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "#79B8FF"}}]
           }
         ]
       },
@@ -768,6 +780,223 @@
         "overrides": []
       },
       "options": {"legend": {"showLegend": true, "placement": "bottom", "displayMode": "list"}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 19,
+      "title": "Request limit decisions",
+      "description": "All operations by decision. Store errors distinguish requests that continued from requests rejected while Redis was unavailable.",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 42, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (rate(ticketing_rate_limit_decisions_total{job=\"ticketing\"}[30s]))",
+          "legendFormat": "{{outcome}}",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "noValue": "No sample",
+          "decimals": 2,
+          "color": {"mode": "palette-classic"},
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never", "spanNulls": false}
+        },
+        "overrides": []
+      },
+      "options": {"legend": {"showLegend": true, "placement": "bottom", "displayMode": "list"}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 20,
+      "title": "Rate-limited requests",
+      "description": "HTTP 429 responses by operation and quota scope. A line appears after the first two scrapes for a blocked operation.",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 42, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation, scope) (rate(ticketing_rate_limit_decisions_total{job=\"ticketing\",outcome=~\"limited|cooldown\"}[30s]))",
+          "legendFormat": "{{operation}} · {{scope}}",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "noValue": "No sample",
+          "decimals": 2,
+          "color": {"mode": "palette-classic"},
+          "custom": {"drawStyle": "line", "lineInterpolation": "linear", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never", "spanNulls": false}
+        },
+        "overrides": []
+      },
+      "options": {"legend": {"showLegend": true, "placement": "bottom", "displayMode": "list"}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 21,
+      "title": "Reconciliation findings",
+      "description": "Failed checks in the current and most recently completed sweeps. A single order can fail more than one check.",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 50, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (category, phase) (ticketing_reconciliation_findings{job=\"ticketing\"})",
+          "legendFormat": "{{category}} · {{phase}}",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No sample",
+          "decimals": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never", "spanNulls": false}
+        },
+        "overrides": []
+      },
+      "options": {"legend": {"showLegend": true, "placement": "bottom", "displayMode": "list"}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 22,
+      "title": "Reconciliation progress",
+      "description": "Orders inspected in each sweep and deliveries still within their grace period. All replicas share the checkpoint.",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 50, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (phase) (ticketing_reconciliation_checked{job=\"ticketing\"})",
+          "legendFormat": "Checked · {{phase}}",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (phase) (ticketing_reconciliation_pending{job=\"ticketing\"})",
+          "legendFormat": "Pending · {{phase}}",
+          "instant": false,
+          "range": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No sample",
+          "decimals": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"drawStyle": "line", "lineInterpolation": "stepAfter", "lineWidth": 2, "fillOpacity": 8, "showPoints": "never", "spanNulls": false}
+        },
+        "overrides": []
+      },
+      "options": {"legend": {"showLegend": true, "placement": "bottom", "displayMode": "list"}, "tooltip": {"mode": "multi", "sort": "desc"}}
+    },
+    {
+      "id": 23,
+      "title": "Healthy reconciliation workers",
+      "description": "Replicas that last read or advanced the shared checkpoint successfully. At least one worker must be healthy.",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 58, "w": 8, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(ticketing_reconciliation_worker_up{job=\"ticketing\"}) or vector(0)",
+          "legendFormat": "Healthy workers",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "noValue": "No sample",
+          "decimals": 0,
+          "color": {"mode": "thresholds"},
+          "thresholds": {"mode": "absolute", "steps": [{"value": null, "color": "red"}, {"value": 1, "color": "green"}]}
+        },
+        "overrides": []
+      },
+      "options": {"colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center", "reduceOptions": {"values": false, "calcs": ["last"], "fields": ""}}
+    },
+    {
+      "id": 24,
+      "title": "Last page age",
+      "description": "Time since the latest reconciliation page began. The default interval is 10 seconds.",
+      "type": "stat",
+      "gridPos": {"x": 8, "y": 58, "w": 8, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(time() - max(ticketing_reconciliation_page_timestamp_seconds{job=\"ticketing\"} > 0), 0)",
+          "legendFormat": "Page age",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "No page yet",
+          "decimals": 0,
+          "color": {"mode": "thresholds"},
+          "thresholds": {"mode": "absolute", "steps": [{"value": null, "color": "green"}, {"value": 90, "color": "red"}]}
+        },
+        "overrides": []
+      },
+      "options": {"colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center", "reduceOptions": {"values": false, "calcs": ["last"], "fields": ""}}
+    },
+    {
+      "id": 25,
+      "title": "Last sweep age",
+      "description": "Time since a complete sweep finished. Large order histories can require many pages.",
+      "type": "stat",
+      "gridPos": {"x": 16, "y": 58, "w": 8, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "soundstage-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(time() - max(ticketing_reconciliation_completed_timestamp_seconds{job=\"ticketing\"} > 0), 0)",
+          "legendFormat": "Sweep age",
+          "instant": true,
+          "range": false,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "noValue": "No sweep yet",
+          "decimals": 0,
+          "color": {"mode": "fixed", "fixedColor": "#79B8FF"}
+        },
+        "overrides": []
+      },
+      "options": {"colorMode": "value", "graphMode": "none", "textMode": "value", "justifyMode": "center", "reduceOptions": {"values": false, "calcs": ["last"], "fields": ""}}
     }
   ]
 }

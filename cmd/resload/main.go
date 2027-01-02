@@ -277,7 +277,7 @@ func (r result) due(i int) time.Duration {
 
 func main() {
 	var r result
-	flag.StringVar(&r.Mode, "mode", "fresh", "fresh inventory, hot (96 seats), or race (64 buyers per burst, winners pay)")
+	flag.StringVar(&r.Mode, "mode", "fresh", "fresh inventory, hot (96 seats), race (64 buyers per burst, winners pay), or soak (rotating seats)")
 	flag.IntVar(&r.TargetRPS, "rate", 2100, "scheduled posts per second")
 	flag.IntVar(&r.MinimumRPS, "min-rps", 2000, "required completed rate (new holds in fresh mode)")
 	flag.IntVar(&r.Seconds, "seconds", 30, "offered load duration")
@@ -285,7 +285,16 @@ func main() {
 	drain := flag.Duration("drain", 30*time.Second, "maximum time to wait for projection")
 	population := flag.Int("population", 0, "optional simultaneous polling population, including buyers")
 	maxActive := flag.Int("max-active", 65000, "server cap for combined test")
+	inventory := flag.Int("inventory", 124800, "soak seats to cycle through after holds expire")
+	hold := flag.Duration("hold", 8*time.Second, "expected server hold duration in soak mode")
+	ramp := flag.Duration("ramp", 30*time.Second, "queue entry ramp in soak mode")
 	flag.Parse()
+	if r.Mode == "soak" {
+		if err := soak(*port, *population, *maxActive, *inventory, *hold, *drain, *ramp, r); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *population != 0 && (*population <= *maxActive || *maxActive < r.Seconds*r.TargetRPS) {
 		log.Fatal("combined mode needs users > admission cap >= attempts")
 	}

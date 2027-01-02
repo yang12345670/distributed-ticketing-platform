@@ -57,7 +57,12 @@ async function reserve(user, action) {
 
 // Check every order in every session, including IDs, seat ownership, prices,
 // timestamps, status and ticket readiness. Never infer success from row counts.
+let nextHistory = 0
 async function history(users, issued) {
+  // Keep each 96-client sweep within the shared IP history budget.
+  const delay = nextHistory - performance.now()
+  if (delay > 0) await sleep(delay)
+  nextHistory = performance.now() + 550
   const counts = await Promise.all(users.map(async ({token, orders}) => {
     const all = await api('orders', token)
     const expected = new Map(orders.map(o => [o.id, o]))
@@ -129,6 +134,9 @@ try {
   // 903 cancellations recycle the same inventory, then all 96 seats sell.
   for (let n = 903; n > 0; n -= 96) {
     await Promise.all(users.slice(0, n).map(user => reserve(user, 'cancel')))
+    // Each buyer may start one new reservation per second. Exercise the
+    // standard anti-bot policy even when Kafka is unavailable.
+    await sleep(1000)
   }
   await Promise.all(users.map(user => reserve(user, 'pay')))
   const workloadMs = elapsed(outage)

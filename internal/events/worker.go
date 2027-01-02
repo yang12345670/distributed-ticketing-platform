@@ -6,12 +6,14 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/segmentio/kafka-go"
 )
 
-const batchLimit = 256
+const batchLimit = 512
 
 // Run blocks until ctx is cancelled. Every replica may run a worker against
 // the same database and Kafka topic. Producers and consumers retry separately.
@@ -20,10 +22,27 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 	if topic == "" {
 		topic = "ticketing.orders.v1"
 	}
-	client := &kafka.Client{Addr: kafka.TCP(broker), Timeout: 5 * time.Second}
+	brokers := strings.Split(broker, ",")
+	for i := range brokers {
+		brokers[i] = strings.TrimSpace(brokers[i])
+		if brokers[i] == "" {
+			log.Print("events: invalid KAFKA_ADDR")
+			return
+		}
+	}
+	replication := 1
+	if raw := os.Getenv("KAFKA_REPLICATION_FACTOR"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 16)
+		if err != nil || n < 1 {
+			log.Print("events: invalid KAFKA_REPLICATION_FACTOR")
+			return
+		}
+		replication = int(n)
+	}
+	client := &kafka.Client{Addr: kafka.TCP(brokers...), Timeout: 5 * time.Second}
 	for {
 		resp, err := client.CreateTopics(ctx, &kafka.CreateTopicsRequest{
-			Topics: []kafka.TopicConfig{{Topic: topic, NumPartitions: 3, ReplicationFactor: 1}},
+			Topics: []kafka.TopicConfig{{Topic: topic, NumPartitions: 3, ReplicationFactor: replication}},
 		})
 		if err == nil {
 			err = resp.Errors[topic]
@@ -36,13 +55,13 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 		}
 	}
 	writer := &kafka.Writer{
-		Addr: kafka.TCP(broker), Topic: topic, Balancer: &kafka.Hash{},
+		Addr: kafka.TCP(brokers...), Topic: topic, Balancer: &kafka.Hash{},
 		RequiredAcks: kafka.RequireAll, BatchSize: batchLimit, BatchTimeout: 5 * time.Millisecond,
 		MaxAttempts: 2, ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
 	}
 	defer writer.Close()
 	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers: []string{broker}, Topic: topic, GroupID: topic + ".projection",
+		Brokers: brokers, Topic: topic, GroupID: topic + ".projection",
 		MaxWait: 250 * time.Millisecond, StartOffset: kafka.FirstOffset, QueueCapacity: 4 * batchLimit,
 		// A broker outage can prevent a shutting-down consumer from leaving its
 		// group. Bound how long its replacement waits for a missed heartbeat.
@@ -60,10 +79,15 @@ func Run(ctx context.Context, db *sql.DB, broker string) {
 			if !backoff(ctx, "publish", err) {
 				break
 			}
-		} else if n == 0 {
+		} else if n < batchLimit {
+			// Give short bursts a chance to coalesce. Full batches drain immediately.
+			pause := 25 * time.Millisecond
+			if n == 0 {
+				pause = 50 * time.Millisecond
+			}
 			select {
 			case <-ctx.Done():
-			case <-time.After(50 * time.Millisecond):
+			case <-time.After(pause):
 			}
 		}
 	}
@@ -127,11 +151,16 @@ func publish(ctx context.Context, db *sql.DB, w publisher) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	if err := w.WriteMessages(ctx, batch...); err != nil {
+	spans := traceBatch(ctx, batch, true)
+	err = w.WriteMessages(ctx, batch...)
+	finishBatch(spans, err)
+	if err != nil {
 		return 0, err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE outbox SET published_at=COALESCE(published_at,UTC_TIMESTAMP(6))`+in, ids...)
-	return len(batch), err
+	// The consumer records delivery in the same commit as the inbox and
+	// projection. A separate publisher write would race that commit and
+	// still could not clear the lease safely in the absence of a receipt.
+	return len(batch), nil
 }
 
 func consume(ctx context.Context, db *sql.DB, r *kafka.Reader) {
@@ -147,7 +176,7 @@ func consume(ctx context.Context, db *sql.DB, r *kafka.Reader) {
 		// in the batch until its transaction commits or this reader stops.
 		batch := []kafka.Message{m}
 		payloads := [][]byte{m.Value}
-		window, cancel := context.WithTimeout(ctx, 8*time.Millisecond)
+		window, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
 		for len(batch) < batchLimit {
 			next, fetchErr := r.FetchMessage(window)
 			if fetchErr != nil {
@@ -164,7 +193,9 @@ func consume(ctx context.Context, db *sql.DB, r *kafka.Reader) {
 		// Never fetch and commit a later offset while a database write is
 		// outstanding. A failed offset commit is safe to replay via the inbox.
 		for {
+			spans := traceBatch(ctx, batch, false)
 			err = apply(ctx, db, payloads...)
+			finishBatch(spans, err)
 			if err == nil {
 				break
 			}

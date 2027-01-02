@@ -9,19 +9,21 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"ticketing/internal/telemetry"
 	"time"
 )
 
 // Event includes the whole order so a terminal transition can arrive first.
 type Event struct {
-	OrderID   string    `json:"orderId"`
-	Owner     string    `json:"owner"`
-	SeatID    string    `json:"seatId"`
-	Status    string    `json:"status"`
-	Price     int       `json:"price"`
-	Version   int       `json:"version"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	CreatedAt time.Time `json:"createdAt"`
+	Traceparent string    `json:"traceparent,omitempty"`
+	OrderID     string    `json:"orderId"`
+	Owner       string    `json:"owner"`
+	SeatID      string    `json:"seatId"`
+	Status      string    `json:"status"`
+	Price       int       `json:"price"`
+	Version     int       `json:"version"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 var Schema = []string{
@@ -50,8 +52,7 @@ var Schema = []string{
 		price INT NOT NULL,
 		version INT NOT NULL,
 		expires_at DATETIME(6) NOT NULL,
-		created_at DATETIME(6) NOT NULL,
-		KEY history (owner,created_at)
+		created_at DATETIME(6) NOT NULL
 	) ENGINE=InnoDB`,
 }
 
@@ -69,6 +70,9 @@ func AppendBatch(ctx context.Context, tx *sql.Tx, batch []Event) error {
 	for _, e := range batch {
 		if !e.valid() {
 			return errors.New("invalid order snapshot")
+		}
+		if e.Traceparent == "" {
+			e.Traceparent = telemetry.Parent(ctx)
 		}
 		value, err := json.Marshal(e)
 		if err != nil {
@@ -128,8 +132,8 @@ func apply(ctx context.Context, db *sql.DB, payloads ...[]byte) error {
 	}
 	defer tx.Rollback()
 
-	// Resolve event keys without locks. Both this consumer and the relay's
-	// publish acknowledgement must then lock outbox rows in PRIMARY order.
+	// Resolve event keys without locks. Concurrent deliveries must
+	// then lock outbox rows in PRIMARY order.
 	// Locking directly via (order_id, version) inverts the order for random
 	// order IDs and can deadlock with the relay on the same batch.
 	keys, err := tx.QueryContext(ctx, `SELECT id FROM outbox FORCE INDEX (event_key)

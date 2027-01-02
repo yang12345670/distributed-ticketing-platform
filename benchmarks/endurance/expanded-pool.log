@@ -1,0 +1,8 @@
+2027/01/02 01:43:29 seconds 0-60 completed 5099.48/s P95 16.305 ms P99 23.328 ms scheduled P99 23.411 ms errors 0
+2027/01/02 01:44:29 seconds 60-120 completed 5099.75/s P95 20.852 ms P99 44.528 ms scheduled P99 45.132 ms errors 0
+2027/01/02 01:45:29 seconds 120-180 completed 5099.70/s P95 20.966 ms P99 39.326 ms scheduled P99 39.372 ms errors 0
+2027/01/02 01:45:35 request 947248 failed with status 0
+2027/01/02 01:46:29 seconds 180-240 completed 5098.48/s P95 76.893 ms P99 208.737 ms scheduled P99 250.488 ms errors 1
+2027/01/02 01:47:29 seconds 240-300 completed 5101.22/s P95 30.257 ms P99 52.219 ms scheduled P99 52.268 ms errors 0
+2027/01/02 01:48:29 seconds 300-360 completed 5099.90/s P95 39.931 ms P99 102.518 ms scheduled P99 103.785 ms errors 0
+2027/01/02 01:49:29 seconds 360-420 completed 5095.08/s P95 44.493 ms P99 128.543 ms scheduled P99 136.873 ms errors 0

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 
 	"ticketing/internal/booking"
 	"ticketing/internal/queue"
+	"ticketing/internal/telemetry"
 )
 
 type api struct {
@@ -25,6 +27,7 @@ type api struct {
 	room            *queue.Queue
 	key             []byte
 	lastObservation atomic.Int64
+	limits          *requestLimits
 }
 
 func (a *api) handler(dist string) http.Handler {
@@ -81,16 +84,28 @@ func respond(w http.ResponseWriter, data any, err error) {
 }
 
 // Anonymous signed passes avoid a database lookup for every queue heartbeat.
-// Only the public random identifier is stored in Redis or order events.
+// Only the public identifier is stored in Redis or order events.
 func (a *api) sign(id string) string {
 	mac := hmac.New(sha256.New, a.key)
 	mac.Write([]byte(id))
 	return hex.EncodeToString(mac.Sum(nil))
 }
-func (a *api) session(w http.ResponseWriter, _ *http.Request) {
+
+// Keep buyers joining together close in the owner and active-hold indexes.
+// A millisecond prefix is only a storage hint. FIFO admission uses Redis
+// sequence numbers. The 26 random bytes and signature are independent of it.
+func sessionID(now time.Time) string {
 	var b [32]byte
-	rand.Read(b[:])
-	id := hex.EncodeToString(b[:])
+	binary.BigEndian.PutUint64(b[:8], uint64(now.UnixMilli())<<16)
+	rand.Read(b[6:])
+	return hex.EncodeToString(b[:])
+}
+
+func (a *api) session(w http.ResponseWriter, r *http.Request) {
+	if !a.limits.permit(w, r, "") {
+		return
+	}
+	id := sessionID(time.Now())
 	reply(w, 200, map[string]string{"token": id + "." + a.sign(id)})
 }
 
@@ -101,19 +116,29 @@ func (a *api) auth(next authenticated) http.HandlerFunc {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		id, mac, _ := strings.Cut(token, ".")
 		if !ok || len(id) != 64 || !hmac.Equal([]byte(mac), []byte(a.sign(id))) {
+			if !a.limits.permit(w, r, "") {
+				return
+			}
 			fail(w, 401, "Your session is no longer valid. Please rejoin the queue.")
 			return
 		}
-		next(w, r, id)
+		if a.limits.permit(w, r, id) {
+			next(w, r, id)
+		}
 	}
 }
 
 func (a *api) event(w http.ResponseWriter, r *http.Request) {
+	if !a.limits.permit(w, r, "") {
+		return
+	}
 	seats, err := a.store.Seats(r.Context())
 	respond(w, map[string]any{"title": "Tidal Echoes", "venue": "Grand Theater, Coastal Arts Center, Shanghai", "date": "2027-09-18T19:30:00+08:00", "price": booking.Price, "seats": seats}, err)
 }
 func (a *api) poll(w http.ResponseWriter, r *http.Request, id string) {
-	state, err := a.room.Poll(r.Context(), id)
+	poll, done := telemetry.Child(r.Context(), "redis.queue")
+	state, err := a.room.Poll(poll, id)
+	done(err)
 	respond(w, state, err)
 }
 func (a *api) list(w http.ResponseWriter, r *http.Request, id string) {
@@ -136,7 +161,9 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	ctx := r.Context()
-	ok, err := a.room.Allowed(ctx, id)
+	check, done := telemetry.Child(ctx, "redis.admission")
+	ok, err := a.room.Allowed(check, id)
+	done(err)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -146,7 +173,9 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	start := time.Now()
-	o, err := a.store.Reserve(ctx, id, in.SeatID, key)
+	bookingCtx, finish := telemetry.Child(ctx, "booking.reserve")
+	o, err := a.store.Reserve(bookingCtx, id, in.SeatID, key)
+	finish(err)
 	// Sample the shared latency signal at most once per 5 ms per replica.
 	elapsed := time.Since(start)
 	prev := a.lastObservation.Load()
@@ -160,7 +189,9 @@ func (a *api) reserve(w http.ResponseWriter, r *http.Request, id string) {
 }
 func (a *api) finish(target string) authenticated {
 	return func(w http.ResponseWriter, r *http.Request, id string) {
-		o, err := a.store.Finish(r.Context(), id, r.PathValue("id"), target)
+		checkout, done := telemetry.Child(r.Context(), "booking."+target)
+		o, err := a.store.Finish(checkout, id, r.PathValue("id"), target)
+		done(err)
 		if err == nil && target == "paid" && !o.Replayed {
 			if e := a.room.Leave(r.Context(), id); e != nil {
 				slog.Warn("queue lease will expire", "error", e)

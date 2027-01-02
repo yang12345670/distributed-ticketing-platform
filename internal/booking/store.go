@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -120,10 +121,18 @@ func (s *Store) replay(ctx context.Context, owner, seat, request string) (Order,
 	return o, err
 }
 
+// Keep concurrent inserts on nearby InnoDB pages as order history grows.
+// The time prefix only affects locality. The database clock determines
+// expiration and the signed session determines ownership.
+func newOrderID(now time.Time) string {
+	var id [16]byte
+	binary.BigEndian.PutUint64(id[:8], uint64(now.UnixMilli())<<16)
+	rand.Read(id[6:])
+	return hex.EncodeToString(id[:])
+}
+
 func (s *Store) Reserve(ctx context.Context, owner, seat, request string) (Order, error) {
-	var nonce [16]byte
-	rand.Read(nonce[:])
-	id := hex.EncodeToString(nonce[:])
+	id := newOrderID(time.Now())
 	key := "ticket:seat:" + seat
 	ok, err := s.Redis.SetNX(ctx, key, id, 5*time.Second).Result()
 	if err != nil {
@@ -230,7 +239,21 @@ func (s *Store) finishOnce(ctx context.Context, owner, id, target string) (Order
 	if _, err = tx.ExecContext(ctx, "UPDATE orders SET status=?,version=? WHERE id=? AND status='held'", o.Status, o.version, id); err != nil {
 		return Order{}, err
 	}
-	if o.Status != "paid" {
+	if o.Status == "paid" {
+		// A simulated payment is a separate immutable record. Only capture
+		// if the locked order still owns its seat. A failed outbox write
+		// rolls back both the receipt and the paid transition.
+		res, err := tx.ExecContext(ctx, `INSERT INTO payments (order_id,owner,amount,captured_at,source)
+ SELECT ?,?,?,UTC_TIMESTAMP(6),'checkout' FROM seats WHERE id=? AND order_id=?`, id, owner, o.Price, o.SeatID, id)
+		if err != nil {
+			return Order{}, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return Order{}, err
+		} else if n != 1 {
+			return Order{}, fmt.Errorf("seat mismatch for %s", id)
+		}
+	} else {
 		res, err := tx.ExecContext(ctx, "UPDATE seats SET order_id=NULL WHERE id=? AND order_id=?", o.SeatID, id)
 		if err != nil {
 			return Order{}, err

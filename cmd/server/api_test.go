@@ -88,6 +88,7 @@ func TestTicketJourney(t *testing.T) {
 				"DELETE FROM inbox WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
 				"DELETE FROM order_projection WHERE owner=?",
 				"DELETE FROM outbox WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
+				"DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE owner=?)",
 				"DELETE FROM orders WHERE owner=?",
 			} {
 				if _, err := db.Exec(stmt, user); err != nil {

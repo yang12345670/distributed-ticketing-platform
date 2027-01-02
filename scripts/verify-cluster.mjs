@@ -67,10 +67,10 @@ async function routes(responses) {
   return responses.map(r => seen.get(r.routeID))
 }
 
-async function cover(nodes, check) {
+async function cover(nodes, check, concurrency = 9) {
   const seen = new Set()
   await until(async () => {
-    const responses = await Promise.all(Array.from({ length: 9 }, check))
+    const responses = await Promise.all(Array.from({ length: concurrency }, check))
     for (const addr of await routes(responses)) {
       assert(nodes.has(addr), 'Unexpected upstream')
       seen.add(addr)
@@ -149,11 +149,14 @@ try {
   docker('start', victim.id)
   const restored = replicas()
   assert.equal(restored.size, 3)
+  // Check one authenticated read per polling interval after the restart.
+  // The history quota is shared by all replicas (four reads per second).
+  await wait(250)
   await cover(restored, async () => {
     const result = await history()
     assert(result.value[0].ticketReady)
     return result
-  })
+  }, 1)
   const seats = (await api('event')).value.seats
   assert.equal(seats.find(seat => seat.id === 'A1').status, 'sold')
   assert.equal(seats.filter(seat => seat.status === 'available').length, 95)
@@ -162,9 +165,24 @@ try {
     'orders', (SELECT COUNT(*) FROM orders),
     'paidOwners', (SELECT COUNT(*) FROM seats s JOIN orders o ON o.id=s.order_id
       WHERE s.id='A1' AND o.seat_id=s.id AND o.status='paid'),
+    'payments', (SELECT COUNT(*) FROM payments WHERE source='checkout' AND amount=380),
     'events', (SELECT COUNT(*) FROM outbox), 'inbox', (SELECT COUNT(*) FROM inbox),
     'projections', (SELECT COUNT(*) FROM order_projection WHERE status='paid' AND version=2))`))
-  assert.deepEqual(audit, { orders: 1, paidOwners: 1, events: 2, inbox: 2, projections: 1 })
+  assert.deepEqual(audit, { orders: 1, paidOwners: 1, payments: 1, events: 2, inbox: 2, projections: 1 })
+  if (env.VERIFY_LIMITS === '1') {
+    execFileSync(process.execPath, ['scripts/verify-limits.mjs'], {
+      env: { ...env, APP_PORT: new URL(base).port, GATEWAY_CONTAINER: gateway },
+      stdio: ['ignore', 2, 2], timeout: 60000,
+    })
+  }
+  // Keep exactly the image exercised by all three replicas for delivery.
+  if (env.PACKAGE_SHA) {
+    assert.match(env.PACKAGE_SHA, /^[0-9a-f]{40}$/)
+    const images = new Set([...restored.values()].map(c =>
+      docker('inspect', '--format', '{{.Image}}', c.id)))
+    assert.equal(images.size, 1)
+    docker('tag', [...images][0], 'soundstage:' + env.PACKAGE_SHA)
+  }
   console.log(JSON.stringify({
     replicas: nodes.size, contenders: attempts.length, conflicts: attempts.length - 1,
     heldByReplica: victim.index, replayedByReplica: survivors.get(retriedBy).index,

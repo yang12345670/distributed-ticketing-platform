@@ -1,0 +1,31 @@
+groups:
+  - name: ticketing-reconciliation
+    interval: 10s
+    rules:
+      # Aggregate the shared checkpoint across phases and replicas. A finding
+      # moving from the current sweep to the last one keeps its alert identity.
+      - alert: TicketingReconciliationDiscrepancy
+        expr: max by (category) (ticketing_reconciliation_findings{job="ticketing"}) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Reconciliation detected a {{ $labels.category }} discrepancy'
+          description: 'Inspect the reconciliation discrepancy logs and confirm the affected records with a full audit after the outbox drains.'
+      - alert: TicketingReconciliationUnavailable
+        expr: (max(ticketing_reconciliation_worker_up{job="ticketing"}) or vector(0)) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'No reconciliation worker is reporting success'
+          description: 'Check Prometheus targets, MySQL connectivity and reconciliation page errors on the API replicas.'
+      - alert: TicketingReconciliationStalled
+        expr: |
+          (time() - (max(ticketing_reconciliation_page_timestamp_seconds{job="ticketing"}) or vector(0)) > 90)
+          and (max(ticketing_reconciliation_worker_up{job="ticketing"}) == 1)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The reconciliation checkpoint has stopped advancing'
+          description: 'Inspect the checkpoint schedule, configured scan interval and MySQL lock waits.'

@@ -25,17 +25,52 @@ var schema = []string{
     created_at DATETIME(6) NOT NULL,
     held_by CHAR(64) GENERATED ALWAYS AS (IF(status='held',owner,NULL)) STORED,
     UNIQUE(held_by), UNIQUE(owner,request_id),
-    INDEX(owner,created_at), INDEX(status,expires_at)
+    INDEX(status,expires_at)
  ) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS seats (
     id VARCHAR(4) PRIMARY KEY,
     order_id CHAR(32) UNIQUE,
     FOREIGN KEY (order_id) REFERENCES orders(id)
  ) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS payments (
+    order_id CHAR(32) PRIMARY KEY,
+    owner CHAR(64) NOT NULL,
+    amount INT NOT NULL,
+    currency CHAR(3) NOT NULL DEFAULT 'CNY',
+    captured_at DATETIME(6) NULL,
+    source ENUM('checkout','legacy') NOT NULL
+ ) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS booking_migrations (
+    name VARCHAR(64) PRIMARY KEY,
+    applied_at DATETIME(6) NOT NULL
+ ) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS reconciliation (
+    id TINYINT PRIMARY KEY,
+    next_scan DATETIME(6) NOT NULL,
+    checkpoint JSON NOT NULL
+ ) ENGINE=InnoDB`,
+	`INSERT IGNORE INTO reconciliation VALUES(1,UTC_TIMESTAMP(6),JSON_OBJECT())`,
 	`CREATE TABLE IF NOT EXISTS session_key (
     id TINYINT PRIMARY KEY, secret BINARY(32) NOT NULL
  ) ENGINE=InnoDB`,
 	`INSERT IGNORE INTO session_key VALUES(1,RANDOM_BYTES(32))`,
+}
+
+// Record the one-time import in the same transaction as the legacy rows.
+// A restart must never recreate a payment that disappeared after migration.
+func migratePayments(ctx context.Context, tx *sql.Tx) error {
+	r, err := tx.ExecContext(ctx, `INSERT IGNORE INTO booking_migrations (name,applied_at)
+ VALUES('payments_v1',UTC_TIMESTAMP(6))`)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO payments (order_id,owner,amount,source)
+ SELECT id,owner,price,'legacy' FROM orders WHERE status='paid'`)
+	return err
 }
 
 func Init(ctx context.Context, db *sql.DB) ([]byte, error) {
@@ -64,11 +99,12 @@ func Init(ctx context.Context, db *sql.DB) ([]byte, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	for row := 'A'; row <= 'H'; row++ {
-		for n := 1; n <= 12; n++ {
-			if _, err := tx.ExecContext(ctx, "INSERT IGNORE INTO seats(id) VALUES (?)", fmt.Sprintf("%c%d", row, n)); err != nil {
-				return nil, err
-			}
+	if err = migratePayments(ctx, tx); err != nil {
+		return nil, err
+	}
+	for _, seat := range VenueSeats() {
+		if _, err := tx.ExecContext(ctx, "INSERT IGNORE INTO seats(id) VALUES (?)", seat); err != nil {
+			return nil, err
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -77,4 +113,15 @@ func Init(ctx context.Context, db *sql.DB) ([]byte, error) {
 	var key []byte
 	err = db.QueryRowContext(ctx, "SELECT secret FROM session_key WHERE id=1").Scan(&key)
 	return key, err
+}
+
+// VenueSeats lists the required inventory. Load tests may add synthetic rows.
+func VenueSeats() []string {
+	seats := make([]string, 0, 96)
+	for row := 'A'; row <= 'H'; row++ {
+		for n := 1; n <= 12; n++ {
+			seats = append(seats, fmt.Sprintf("%c%d", row, n))
+		}
+	}
+	return seats
 }

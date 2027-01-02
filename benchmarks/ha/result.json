@@ -1,0 +1,35 @@
+{
+  "mysql": {
+    "writer": "mysql-1",
+    "promoted": "mysql-3",
+    "electionMs": 22222,
+    "ticketMs": 22775
+  },
+  "redis": {
+    "master": "redis-1",
+    "promoted": "redis-3",
+    "promotionMs": 4321,
+    "ticketMs": 4974,
+    "preservedAdmission": true
+  },
+  "kafka": {
+    "partition": 0,
+    "stopped": 1,
+    "elected": 2,
+    "ticketMs": 18414,
+    "inSyncDuringOutage": 2,
+    "inSyncAfterRestart": 3
+  },
+  "audit": {
+    "paid": 3,
+    "events": 6,
+    "orders": 3,
+    "pending": 0,
+    "tickets": 3,
+    "payments": 3,
+    "receipts": 6,
+    "matchingMembers": 3,
+    "appReplicas": 3,
+    "available": 93
+  }
+}

@@ -22,11 +22,22 @@ export function useTicketing() {
   const [notice, setNotice] = useState('')
   const [connectionError, setConnectionError] = useState('')
   const [revision, setRevision] = useState(0)
-  const pending = useRef<{seat: string, key: string} | undefined>(undefined)
+  const pending = useRef<{seat: string, key: string, limited?: boolean} | undefined>(undefined)
+  const nextRead = useRef(0)
+  const [cooldown, setCooldown] = useState<{until: number, message: string, reserve: boolean}>()
   const active = data?.orders.find(order => order.status === 'held')
   const ticket = data?.orders.find(order => order.id === ticketId && order.status === 'paid')
   const selected = data?.event.seats.find(seat => seat.id === selection && seat.status === 'available')
   const refresh = useCallback(() => setRevision(v => v + 1), [])
+
+  // Read polling stays active during a write cooldown to preserve admission
+  // and discover a hold whose original response may have been lost.
+  const cooling = cooldown?.reserve === !active
+  useEffect(() => {
+    if (!cooldown) return
+    const timer = window.setTimeout(() => setCooldown(undefined), cooldown.until - Date.now())
+    return () => clearTimeout(timer)
+  }, [cooldown])
 
   // A payment can succeed even if the POST response was lost.
   const lastHeld = useRef<string | undefined>(undefined)
@@ -44,6 +55,11 @@ export function useTicketing() {
     // Only one poll at a time. Waiting users fetch the full seat map on admission.
     let previous: Snapshot | undefined
     async function sync() {
+      const remaining = nextRead.current - Date.now()
+      if (remaining > 0) {
+        timer = window.setTimeout(sync, remaining)
+        return
+      }
       let delay = 2500
       try {
         const token = previous?.token ?? await api.session()
@@ -58,13 +74,17 @@ export function useTicketing() {
         if (stopped) return
 
         if (held) pending.current = undefined
-        else if (!previous && pending.current) setNotice('Your reservation is unconfirmed. Try holding the seat again.')
+        else if (!previous && pending.current && !pending.current.limited) setNotice('Your reservation is unconfirmed. Try holding the seat again.')
         if (queue) delay = Math.max(250, queue.retryMs || 2000)
         previous = { token, orders, queue, event }
         setData(previous)
         setConnectionError('')
       } catch (error) {
         if (stopped) return
+        if (error instanceof api.ApiError && error.status === 429) {
+          delay = error.retryAfterMs
+          nextRead.current = Date.now() + delay
+        }
         if (error instanceof api.ApiError && error.status === 401) {
           api.resetSession()
           previous = undefined
@@ -97,7 +117,7 @@ export function useTicketing() {
   }, [selection, selected, active, ticket])
 
   async function submit(action: Action) {
-    if (busy || !data || connectionError) return
+    if (busy || !data || connectionError || cooling) return
     if (action === 'reserve' ? !selected || !data.queue?.admitted : !active) return
     setNotice('')
     setBusy(action)
@@ -109,6 +129,7 @@ export function useTicketing() {
             n.toString(16).padStart(2, '0')).join('')
           pending.current = {seat: selection, key}
         }
+        pending.current.limited = false
         order = await api.reserve(data.token, selection, pending.current.key)
         pending.current = undefined
       } else {
@@ -121,7 +142,11 @@ export function useTicketing() {
         orders: [order, ...data.orders.filter(item => item.id !== order.id)],
       })
     } catch (error) {
-      if (error instanceof api.ApiError && error.status < 500) {
+      if (error instanceof api.ApiError && error.status === 429) {
+        // Keep the original reservation key. Only the buyer retries a write.
+        if (pending.current) pending.current.limited = true
+        setCooldown({until: Date.now() + error.retryAfterMs, message: error.message, reserve: action === 'reserve'})
+      } else if (error instanceof api.ApiError && error.status < 500) {
         pending.current = undefined
         setSelection('')
         setNotice(explain(error))
@@ -143,7 +168,10 @@ export function useTicketing() {
 
   return {
     data, active, selected, select, ticket, setTicketId, submit, busy, refresh,
-    error: connectionError || notice, offline: Boolean(connectionError),
-    dismiss: () => setNotice(''),
+    error: connectionError || (cooling && cooldown?.message) || notice, offline: Boolean(connectionError), cooling,
+    dismiss: () => {
+      if (cooldown && cooling) setCooldown({...cooldown, message: ''})
+      setNotice('')
+    },
   }
 }

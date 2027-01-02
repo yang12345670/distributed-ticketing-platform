@@ -1,0 +1,78 @@
+rule_files:
+  - reconciliation.yml
+evaluation_interval: 10s
+tests:
+  # The same failure appears in multiple caches. It must alert once per
+  # category. Pending projection work inside the grace period is legitimate.
+  - interval: 10s
+    input_series:
+      - series: 'ticketing_reconciliation_findings{job="ticketing",instance="a",phase="current",category="payment"}'
+        values: '2 2 2 0 0'
+      - series: 'ticketing_reconciliation_findings{job="ticketing",instance="b",phase="last",category="payment"}'
+        values: '2 2 2 0 0'
+      - series: 'ticketing_reconciliation_pending{job="ticketing",instance="b",phase="current"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: TicketingReconciliationDiscrepancy
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              category: payment
+            exp_annotations:
+              summary: 'Reconciliation detected a payment discrepancy'
+              description: 'Inspect the reconciliation discrepancy logs and confirm the affected records with a full audit after the outbox drains.'
+      - eval_time: 40s
+        alertname: TicketingReconciliationDiscrepancy
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'ticketing_reconciliation_worker_up{job="ticketing",instance="a"}'
+        values: '0+0x8'
+    alert_rule_test:
+      - eval_time: 50s
+        alertname: TicketingReconciliationUnavailable
+        exp_alerts: []
+      - eval_time: 1m10s
+        alertname: TicketingReconciliationUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'No reconciliation worker is reporting success'
+              description: 'Check Prometheus targets, MySQL connectivity and reconciliation page errors on the API replicas.'
+  # DNS removed every target. The worker series is completely absent.
+  - interval: 10s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1m10s
+        alertname: TicketingReconciliationUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: 'No reconciliation worker is reporting success'
+              description: 'Check Prometheus targets, MySQL connectivity and reconciliation page errors on the API replicas.'
+  - interval: 10s
+    input_series:
+      - series: 'ticketing_reconciliation_worker_up{job="ticketing",instance="a"}'
+        values: '0+0x15'
+      - series: 'ticketing_reconciliation_worker_up{job="ticketing",instance="b"}'
+        values: '1+0x15'
+      - series: 'ticketing_reconciliation_page_timestamp_seconds{job="ticketing",instance="b"}'
+        values: '1+0x15'
+    alert_rule_test:
+      - eval_time: 2m20s
+        alertname: TicketingReconciliationUnavailable
+        exp_alerts: []
+      - eval_time: 1m50s
+        alertname: TicketingReconciliationStalled
+        exp_alerts: []
+      - eval_time: 2m20s
+        alertname: TicketingReconciliationStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'The reconciliation checkpoint has stopped advancing'
+              description: 'Inspect the checkpoint schedule, configured scan interval and MySQL lock waits.'
