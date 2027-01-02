@@ -1,0 +1,119 @@
+name: Isolated reservation endurance
+on:
+  push:
+    branches: [perf/endurance-efce18b]
+permissions:
+  contents: read
+jobs:
+  endurance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Identify runner
+        run: |
+          nproc
+          free -h
+          lscpu | head -20
+          df -h / /mnt
+          lsblk -d
+          cat /sys/fs/cgroup/cpu.max || true
+          cat /sys/fs/cgroup/memory.max || true
+          ulimit -n
+          which mysql
+          which mysqld
+      - name: Prepare isolated storage
+        run: |
+          root="$RUNNER_TEMP"
+          if [[ $(df -B1 --output=avail /mnt | tail -1) -gt 47000000000 ]]; then root=/mnt; fi
+          if [[ $(df -B1 --output=avail "$root" | tail -1) -lt 46000000000 ]]; then
+            # The disposable Ubuntu image also includes unused Android and .NET SDKs.
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          fi
+          df -h / /mnt
+          test "$(df -B1 --output=avail "$root" | tail -1)" -gt 40000000000
+          sudo mkdir -p "$root/ticket-mysql"
+          echo "DB_DIR=$root/ticket-mysql" >> "$GITHUB_ENV"
+      - name: Start disk-backed MySQL and local broker
+        run: |
+          docker run -d --network host --name db -e MYSQL_DATABASE=endurance_load -e MYSQL_USER=ticket -e MYSQL_PASSWORD=ticket -e MYSQL_RANDOM_ROOT_PASSWORD=yes -v "$DB_DIR:/var/lib/mysql" mysql:8.4 \
+            --bind-address=127.0.0.1 --port=13326 --mysqlx=0 --innodb-buffer-pool-size=5G --innodb-buffer-pool-instances=8 \
+            --innodb-redo-log-capacity=10G --sync-binlog=1 --innodb-flush-log-at-trx-commit=1 --innodb-doublewrite=ON \
+            --innodb-io-capacity=900 --innodb-io-capacity-max=1800 --binlog-row-image=minimal --innodb-log-writer-threads=OFF \
+            --innodb-flush-method=O_DIRECT --innodb-lru-scan-depth=128 --innodb-adaptive-hash-index=OFF --innodb-adaptive-flushing-lwm=10 \
+            --innodb-max-dirty-pages-pct-lwm=30 --innodb-log-buffer-size=64M --innodb-flushing-avg-loops=10 \
+            --binlog-transaction-compression=ON --binlog-transaction-compression-level-zstd=1
+          docker run -d --network host --name cache redis:7.4-alpine redis-server --bind 127.0.0.1 --port 16461 --save "" --appendonly no
+          docker run -d --network host --name broker -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+            -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:19107 -e KAFKA_LISTENERS=PLAINTEXT://127.0.0.1:19106,CONTROLLER://127.0.0.1:19107 \
+            -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:19106 -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
+            -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+            -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 -e KAFKA_HEAP_OPTS="-Xms256m -Xmx512m" apache/kafka:3.9.1
+          go build -o bin/server ./cmd/server
+          go build -o bin/resload ./cmd/resload
+          for i in {1..90}; do
+            if MYSQL_PWD=ticket mysql -uticket -h127.0.0.1 -P13326 -NBe "select @@version,@@sync_binlog,@@innodb_flush_log_at_trx_commit,@@innodb_doublewrite" && nc -z 127.0.0.1 19106; then exit 0; fi
+            sleep 2
+          done
+          docker logs db | tail -30
+          exit 1
+      - name: 200,000 sessions for thirty minutes
+        env:
+          MYSQL_DSN: ticket:ticket@tcp(127.0.0.1:13326)/endurance_load
+          REDIS_ADDR: 127.0.0.1:16461
+          KAFKA_ADDR: 127.0.0.1:19106
+          KAFKA_TOPIC: local.endurance.v1
+          HTTP_ADDR: 127.0.0.1:18190
+          RATE_LIMIT_PROFILE: benchmark
+          QUEUE_RATE: '12000'
+          QUEUE_MAX_ACTIVE: '160000'
+          QUEUE_LEASE_SECONDS: '120'
+          HOLD_SECONDS: '8'
+          MYSQL_POOL_SIZE: '12'
+          METRICS_ENABLED: '1'
+          RESERVATION_BATCH_MS: '11'
+          REDIS_BATCH_US: '650'
+        run: |
+          ulimit -n 8192
+          GOMAXPROCS=4 GOGC=150 bin/server > server.log 2>&1 &
+          api=$!
+          trap 'kill "$api" || true' EXIT
+          sleep 5
+          curl -fsS http://127.0.0.1:18190/api/health
+          vmstat 10 > stats.log &
+          GOMAXPROCS=3 GOGC=70 bin/resload -mode soak -port 18190 -population 200000 -max-active 160000 -ramp 65s \
+            -inventory 124800 -hold 8s -rate 5100 -min-rps 5000 -seconds 1800 -drain 120s > result.json 2> >(tee load.log >&2) &
+          driver=$!
+          while kill -0 "$driver" 2>/dev/null; do
+            sleep 10
+            if grep -q 'failed with status' load.log; then
+              kill "$driver" || true
+              exit 1
+            fi
+            if test "$(grep -c 'seconds .* completed' load.log || true)" -eq 2 && awk '/seconds .* completed/ && $11+0>120 {bad++} END{exit bad!=2}' load.log; then
+              kill "$driver" || true
+              exit 1
+            fi
+          done
+          wait "$driver"
+      - name: Workload diagnostics
+        if: always()
+        run: |
+          tail -6 server.log || true
+          tail -8 stats.log || true
+          df -h / /mnt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: endurance-report
+          path: |
+            result.json
+            load.log
+            stats.log
+          retention-days: 14
