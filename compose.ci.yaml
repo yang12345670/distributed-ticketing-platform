@@ -1,6 +1,13 @@
 # Local ephemeral database and broker for a compiled server and load driver.
 services:
   mysql:
+    # Isolate the disposable CI database from shared runner disk latency.
+    volumes:
+      - type: tmpfs
+        target: /var/lib/mysql
+        tmpfs:
+          size: 1610612736
+    command: ["--innodb-log-writer-threads=OFF", "--innodb-buffer-pool-size=256M", "--innodb-redo-log-capacity=128M"]
     environment:
       MYSQL_DATABASE: ci_load
     ports:
@@ -11,7 +18,13 @@ services:
     ports:
       - "127.0.0.1::6379"
   kafka:
+    # Avoid starting a second JVM for every probe during the 30-second run.
+    healthcheck:
+      start_period: 45s
+      start_interval: 5s
+      interval: 90s
     environment:
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m"
       KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:19092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://127.0.0.1:${CI_BROKER_PORT:?required}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT

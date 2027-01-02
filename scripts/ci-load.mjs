@@ -40,7 +40,7 @@ try {
     REDIS_ADDR: run('port', 'redis', '6379'), HTTP_ADDR: '127.0.0.1:' + port,
     KAFKA_ADDR: '127.0.0.1:' + env.CI_BROKER_PORT, KAFKA_TOPIC: project,
     HOLD_SECONDS: '3', QUEUE_MAX_ACTIVE: '4000', QUEUE_RATE: '1000',
-    RESERVATION_BATCH_MS: '6', REDIS_BATCH_US: '500', RATE_LIMIT_PROFILE: 'benchmark',
+    MYSQL_POOL_SIZE: '12', RESERVATION_BATCH_MS: '12', REDIS_BATCH_US: '500', RATE_LIMIT_PROFILE: 'benchmark',
     RECONCILE_INTERVAL_SECONDS: '2', METRICS_ENABLED: '1',
   })
   app = spawn(server, [], { env, stdio: ['ignore', 2, 2] })
@@ -60,7 +60,7 @@ try {
     { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 2], timeout: 180000 })
   } catch (error) {
     if (error.stdout) process.stdout.write(error.stdout)
-    throw error
+    throw new Error(error.message)
   }
   process.stdout.write(data)
   const result = JSON.parse(data)

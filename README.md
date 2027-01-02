@@ -134,6 +134,8 @@ The first two scripts each create and remove an isolated Compose project with a 
 
 The [Actions workflow](.github/workflows/verify.yml) also checks the raw benchmark reports, regenerates the charts and tests shared limits across replicas. To repeat the scaled performance check locally, run `node scripts/ci-load.mjs > load.json` with Go, Node.js and Docker installed. It starts disposable MySQL, Redis and Kafka services and two native Go processes.
 
+Only this scaled check uses a memory-backed MySQL data directory to isolate application latency from shared runner disk performance. It uses 12 database connections and a 12 ms hold batching window. The endurance, recovery and high-availability tests use disk-backed MySQL. The CI latency measurement does not cover durable storage performance.
+
 The CI workload maintains 5,000 sessions, schedules 400 new holds/s for 30 seconds and requires at least 380 completed holds/s. Both HTTP P99 and P99 measured from scheduled dispatch must stay below 100 ms. The test checks all 12,000 orders, 24,000 event receipts and a full reconciliation after expiry. The [full endurance test](benchmarks/endurance/README.md) runs separately on dedicated local services. CI verifies the recorded samples and warns about missed targets. The strict command `node scripts/verify-soak.mjs` currently fails on the recorded P99. The live CI test requires its own latency target to pass.
 
 ## Load test results
